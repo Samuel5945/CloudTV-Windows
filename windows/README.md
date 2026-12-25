@@ -20,7 +20,7 @@
 - **设置**：自动播放、硬件解码（`mpv --hwdec=auto-safe` / `--hwdec=no`，下一部片源生效）、Torrentio / Knaben / 阿里云盘分享 / 夸克网盘分享 / 百度网盘分享开关会真实生效；自动字幕对齐仍是偏好占位。网盘连接页面可以为夸克 / 百度打开扫码登录，阿里云盘仍标注未接入。
 - **收藏 / 历史**：本地持久化。历史记录保存片源标签、大小、季集；「再次选源」回到详情页重新走真实搜索。
 
-仍**没有**接入的部分：阿里云盘账号登录；百度的下载地址授权（转存已通，但视频 dlink 返回 403）；阿里云盘转存播放；自动字幕对齐；安装器和代码签名。请继续看「边界」。
+仍**没有**接入的部分：阿里云盘账号登录 / 转存播放；自动字幕对齐；安装器和代码签名；百度公开分享的搜索索引仍偏少。请继续看「边界」。
 
 ## 运行
 
@@ -137,7 +137,7 @@ windows/
 - 分享文件解析：点开《星际穿越》第一条夸克网盘分享，匿名解析出 1 个大于 5MB 的视频（`Interstellar (2014) - 2160p UHD BluRay HDR HEVC DTS 1.mkv`，70.2 GB）；《流浪地球2》的阿里云盘分享匿名解析出 1 个视频（8.24 GB）。两条都没有使用账号 cookie。
 - 百度分享解析：`BaiduShareService` 现在会递归展开目录（`root=0&dir=...`，最多 24 个目录 / 100 个视频）。用 PanSou 测试里的真实分享（`18T1CvYMISp2VVpeVnIArow`，提取码 623f）验证，解析出 30 个视频，首个是「甄嬛传 - S01E02 - 受青睐甄嬛获封莞常在.mkv」（1.87 GB）。
 - 百度转存：用同一个真实分享测试，`share/transfer` 成功把 S01E02 转存到账号的 `/CloudTV/`（to_fs_id 647017157949084）。
-- 百度下载地址尚未打通：`/api/filemetas?target=...&dlink=1&web=5` 对账号里的非视频文件可拿到 302→签名地址→HTTP 206；但对刚转存的视频 dlink 返回 HTTP 403（error_code 31326, user is not authorized, hitcode:119）。带 `origin=dlna` 的旧路径也是 403。需要换一个授权方式，当前还没解决。
+- 百度视频播放已通：普通的 `/api/filemetas` dlink 对转存后的视频返回 403（hitcode 119），改用 `api/mediainfo?type=VideoURL&...&dlink=1&media=1&origin=dlna`（UA 用 `netdisk`）拿到 dlink，302 → 签名地址 → HttpRangeStream Range 读取。mpv 实测该集时长 2708 秒、位置 0.1s → 3.6s；截图 `artifacts/baidu-play-verify.png`（测试标题用的是「星际穿越」，文件信息显示 S01E02 / 1.7 GB）。
 - 另外把 PanSou 里 5 个能产出 Baidu 链接的插件（aikanzy、hdmoli、nsgame、pan666、rrbt）编进测试 binary，试了「流浪地球2」「庆余年」两个关键词；这些插件返回 0 或 -1，没有产出 Baidu 分享。该实验 binary 没保留，当前仍是原来的 PanSou。百度搜索索引本身偏少。
 - 完整数据（包括实际哈希、文件、检查明细）以 [smoke-report.json](artifacts/screenshots/smoke-report.json) 为准。
 
@@ -173,7 +173,8 @@ windows/
 | 阿里云盘登录 | **未接入**（按当前约定先跳过） |
 | 夸克登录后的转存、内置播放与本机中转 | 已接：TVCloud/&lt;shareId&gt; 转存 → 账号下载地址 → HttpRangeStream → RangeHttpServer → mpv；真实账号已验证 |
 | 百度登录后的转存 | 已接：真实分享转存到 `/CloudTV` 成功 |
-| 阿里 / 百度登录后的内置播放与本机中转 | **未完成**：百度转存后的视频 dlink 返回 403；阿里登录未接 |
+| 百度登录后的内置播放与本机中转 | 已接：mediainfo 视频 dlink → 302 签名地址 → HttpRangeStream → RangeHttpServer → mpv；实测 2708 秒并推进到 3.6 秒 |
+| 阿里云盘登录 / 转存播放 | **未接入**（用户同意先暂缓） |
 | 字幕 / 音轨选择、外挂字幕、字幕延迟 | 已接（mpv track-list / sid / aid / sub-add / sub-delay） |
 | 在线字幕搜索（OpenSubtitles v3） | 已接：中文优先、下载并加载为外挂字幕 |
 | 自动字幕对齐 | **未接入**（设置里的「自动匹配字幕」仍只是偏好） |
@@ -188,7 +189,7 @@ windows/
 - 下载缓存不会自动清理；在 `%LOCALAPPDATA%\CloudTV\torrents`（或回退的 `profile\torrents`）下，自己删掉对应目录即可；`online-cache.json` / `state.json` 也可以直接删掉重置。
 - 目前只验证 x64 Windows 10 22H2。没有在 Windows 11、ARM64、HDR 显示链路上验证。
 
-下一步优先级：解决百度视频下载地址 403（换授权方式）→ 阿里云盘登录 / 转存 → 自动字幕对齐 → 缓存清理与下载管理 → 签名安装包和更新。
+下一步优先级：阿里云盘登录 / 转存 → 自动字幕对齐 → 百度搜索索引补充 → 缓存清理与下载管理 → 签名安装包和更新。
 
 ## 开发小工具
 

@@ -231,10 +231,11 @@ public sealed partial class PlayerPage : Page
         var fileName = string.IsNullOrWhiteSpace(request.DirectFileName)
             ? request.Source.FileName
             : request.DirectFileName!;
+        var providerLabel = request.Source.ProviderName;
         FileNameText.Text = Path.GetFileName(fileName);
         LoadingTitle.Text = "正在启动播放器…";
-        LoadingDetail.Text = $"文件：{Path.GetFileName(fileName)}\n正在使用夸克网盘会话打开播放地址…";
-        StatusText.Text = "夸克网盘 · 正在连接播放地址…";
+        LoadingDetail.Text = $"文件：{Path.GetFileName(fileName)}\n正在使用{providerLabel}会话打开播放地址…";
+        StatusText.Text = $"{providerLabel} · 正在连接播放地址…";
 
         if (!await WaitForVideoBoundsAsync(token))
         {
@@ -256,13 +257,13 @@ public sealed partial class PlayerPage : Page
                 cookie,
                 isBaidu ? "https://pan.baidu.com/" : "https://pan.quark.cn/",
                 isBaidu
-                    ? "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+                    ? "netdisk"
                     : QuarkAccountService.UserAgent);
             var rangeServer = new RangeHttpServer(stream, fileName);
             _directRangeStream = stream;
             _directRangeServer = rangeServer;
             playbackUrl = rangeServer.Url;
-            LoadingDetail.Text = $"文件：{Path.GetFileName(fileName)}\n已通过本机 Range 中转读取夸克网盘片源…";
+            LoadingDetail.Text = $"文件：{Path.GetFileName(fileName)}\n已通过本机 Range 中转读取{providerLabel}片源…";
         }
 
         var mpv = await MpvPlaybackSession.StartAsync(
@@ -289,7 +290,7 @@ public sealed partial class PlayerPage : Page
 
         _mpv = mpv;
         LoadingTitle.Text = "正在缓冲画面…";
-        LoadingDetail.Text = $"文件：{Path.GetFileName(fileName)}\nmpv 正在读取夸克网盘片源，请稍候…";
+        LoadingDetail.Text = $"文件：{Path.GetFileName(fileName)}\nmpv 正在读取{providerLabel}片源，请稍候…";
         App.Store.RecordPlayback(new HistoryRecord
         {
             MediaId = request.Media.Id,

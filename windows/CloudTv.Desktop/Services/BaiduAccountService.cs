@@ -118,9 +118,9 @@ public static class BaiduAccountService
             }
         }
 
-        var dlink = await GetDlinkAsync(path, cookie, token);
         var newId = await FindInCloudTvAsync(file.Name, cookie, token) ?? file.Fid;
-        return new BaiduPlaybackSource(dlink.Url, file.Name, dlink.Size, newId, reused);
+        var dlink = await GetDlinkAsync(path, newId, cookie, token);
+        return new BaiduPlaybackSource(dlink.Url, file.Name, dlink.Size, newId!, reused);
     }
 
     private static async Task<string?> FindInCloudTvAsync(string name, string cookie, CancellationToken token)
@@ -194,8 +194,30 @@ public static class BaiduAccountService
         }
     }
 
-    private static async Task<(string Url, long Size)> GetDlinkAsync(string path, string cookie, CancellationToken token)
+    private static async Task<(string Url, long Size)> GetDlinkAsync(
+        string path, string fsId, string cookie, CancellationToken token)
     {
+        // The regular /api/filemetas dlink returns 403 for transferred videos
+        // (hitcode:119). OpenList's "crack_video" path /api/mediainfo with
+        // type=VideoURL works and its dlink redirects to a playable 206 source.
+        var mediaUrl =
+            "https://pan.baidu.com/api/mediainfo?type=VideoURL&path=" + Uri.EscapeDataString(path) +
+            "&fs_id=" + Uri.EscapeDataString(fsId) +
+            "&devuid=0%251&clienttype=1&channel=android_15_25010PN30C_bd-netdisk_1523a" +
+            "&nom3u8=1&dlink=1&media=1&origin=dlna";
+        var mediaBody = await GetTextAsync(mediaUrl, cookie, BrowserUa, "https://pan.baidu.com/disk/main", token);
+        using (var mediaJson = JsonDocument.Parse(mediaBody))
+        {
+            if (ReadInt(mediaJson.RootElement, "errno") == 0 &&
+                mediaJson.RootElement.TryGetProperty("info", out var mediaInfo) &&
+                mediaInfo.TryGetProperty("dlink", out var mediaDlink) &&
+                mediaDlink.ValueKind == JsonValueKind.String &&
+                !string.IsNullOrWhiteSpace(mediaDlink.GetString()))
+            {
+                return (await ResolveRedirectAsync(mediaDlink.GetString()!, cookie, token), ReadLong(mediaInfo, "size"));
+            }
+        }
+
         var target = Uri.EscapeDataString("[\"" + path.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"]");
         var body = await GetTextAsync(
             "https://pan.baidu.com/api/filemetas?target=" + target + "&dlink=1&web=5",
@@ -228,7 +250,7 @@ public static class BaiduAccountService
         for (var hop = 0; hop < 5; hop++)
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
-            AddHeaders(request, cookie, BrowserUa, "https://pan.baidu.com/");
+            AddHeaders(request, cookie, "netdisk", "https://pan.baidu.com/");
             using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
             if ((int)response.StatusCode is >= 300 and < 400 && response.Headers.Location is { } location)
             {
