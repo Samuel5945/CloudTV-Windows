@@ -5,6 +5,8 @@ public sealed class AppSettings
     public bool HardwareDecoding { get; set; } = true;
     public bool AutoAlignSubtitles { get; set; } = true;
     public bool AutoPlay { get; set; } = true;
+    public bool EnableTorrentio { get; set; } = true;
+    public bool EnableKnaben { get; set; } = true;
 }
 
 public sealed class HistoryRecord

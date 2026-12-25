@@ -180,7 +180,7 @@ public sealed partial class DetailPage : Page
 
         try
         {
-            var results = await SourceSearchService.SearchAsync(_item, season, episode, cts.Token);
+            var results = await SourceSearchService.SearchAsync(_item, season, episode, App.Store.State.Settings, cts.Token);
             if (generation != _sourceGeneration)
             {
                 return;

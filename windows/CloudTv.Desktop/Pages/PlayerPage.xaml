@@ -37,25 +37,107 @@
                 </StackPanel>
             </StackPanel>
 
-            <Border
+            <StackPanel
+                Orientation="Horizontal"
+                Spacing="8"
                 HorizontalAlignment="Right"
-                VerticalAlignment="Center"
-                Background="{StaticResource AccentSoftBrush}"
-                CornerRadius="7"
-                Padding="10,5">
-                <StackPanel Orientation="Horizontal" Spacing="6">
-                    <FontIcon
-                        FontFamily="Segoe MDL2 Assets"
-                        Glyph="&#xE753;"
-                        FontSize="12"
-                        Foreground="{StaticResource AccentBrush}" />
-                    <TextBlock
-                        Text="P2P 流媒体 · 真实片源"
-                        FontSize="11.5"
-                        FontWeight="SemiBold"
-                        Foreground="{StaticResource AccentBrush}" />
-                </StackPanel>
-            </Border>
+                VerticalAlignment="Center">
+                <Button
+                    x:Name="TracksButton"
+                    Style="{StaticResource SecondaryButtonStyle}"
+                    Padding="12,6,12,6"
+                    FontSize="12.5">
+                    <Button.Content>
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon
+                                FontFamily="Segoe MDL2 Assets"
+                                Glyph="&#xE8D2;"
+                                FontSize="12" />
+                            <TextBlock Text="字幕 / 音轨" FontSize="12.5" FontWeight="SemiBold" />
+                        </StackPanel>
+                    </Button.Content>
+                    <Button.Flyout>
+                        <Flyout x:Name="TracksFlyout" Opening="TracksFlyout_Opening">
+                            <StackPanel Width="320" Spacing="10">
+                                <TextBlock
+                                    Text="字幕"
+                                    FontSize="13.5"
+                                    FontWeight="SemiBold"
+                                    Foreground="{StaticResource TextPrimaryBrush}" />
+                                <ComboBox
+                                    x:Name="SubtitleCombo"
+                                    HorizontalAlignment="Stretch"
+                                    SelectionChanged="SubtitleCombo_SelectionChanged" />
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <Button
+                                        Content="提前 0.1s"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        Padding="10,6,10,6"
+                                        FontSize="12"
+                                        Click="SubtitleEarlier_Click" />
+                                    <Button
+                                        Content="延后 0.1s"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        Padding="10,6,10,6"
+                                        FontSize="12"
+                                        Click="SubtitleLater_Click" />
+                                    <Button
+                                        Content="归零"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        Padding="10,6,10,6"
+                                        FontSize="12"
+                                        Click="SubtitleReset_Click" />
+                                </StackPanel>
+                                <TextBlock
+                                    x:Name="SubtitleDelayText"
+                                    Text="字幕延迟：0.0 秒"
+                                    FontSize="12"
+                                    Foreground="{StaticResource TextSecondaryBrush}" />
+                                <Button
+                                    x:Name="AddSubtitleButton"
+                                    Content="加载外挂字幕…"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    Padding="12,6,12,6"
+                                    FontSize="12.5"
+                                    Click="AddSubtitleButton_Click" />
+                                <Border Height="1" Background="{StaticResource HairlineBrush}" />
+                                <TextBlock
+                                    Text="音轨"
+                                    FontSize="13.5"
+                                    FontWeight="SemiBold"
+                                    Foreground="{StaticResource TextPrimaryBrush}" />
+                                <ComboBox
+                                    x:Name="AudioCombo"
+                                    HorizontalAlignment="Stretch"
+                                    SelectionChanged="AudioCombo_SelectionChanged" />
+                                <TextBlock
+                                    x:Name="TracksStatusText"
+                                    FontSize="11.5"
+                                    Foreground="{StaticResource TextTertiaryBrush}"
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Flyout>
+                    </Button.Flyout>
+                </Button>
+                <Border
+                    VerticalAlignment="Center"
+                    Background="{StaticResource AccentSoftBrush}"
+                    CornerRadius="7"
+                    Padding="10,5">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon
+                            FontFamily="Segoe MDL2 Assets"
+                            Glyph="&#xE753;"
+                            FontSize="12"
+                            Foreground="{StaticResource AccentBrush}" />
+                        <TextBlock
+                            Text="P2P 流媒体 · 真实片源"
+                            FontSize="11.5"
+                            FontWeight="SemiBold"
+                            Foreground="{StaticResource AccentBrush}" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
         </Grid>
 
         <!-- Video surface. A native child window hosting mpv is placed over this

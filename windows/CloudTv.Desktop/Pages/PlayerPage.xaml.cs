@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Navigation;
 using Windows.Foundation;
+using Windows.Storage.Pickers;
 
 namespace CloudTv.Desktop.Pages;
 
@@ -27,6 +28,9 @@ public sealed partial class PlayerPage : Page
     private bool _hasFirstFrame;
     private double _pendingSeek;
     private string? _lastError;
+    private bool _settingTrackCombos;
+    private bool _autoSubtitleTried;
+    private double _subtitleDelay;
 
     public PlayerPage()
     {
@@ -82,6 +86,8 @@ public sealed partial class PlayerPage : Page
 
         await StopCurrentAsync();
         _hasFirstFrame = false;
+        _autoSubtitleTried = false;
+        _subtitleDelay = 0;
 
         _updatingSlider = true;
         try
@@ -105,6 +111,18 @@ public sealed partial class PlayerPage : Page
         LoadingDetail.Text = "正在向节点获取种子元数据，请稍候。";
         LoadingLayer.Visibility = Visibility.Visible;
         StatusText.Text = "正在搜索并连接 P2P 节点…";
+        TracksStatusText.Text = string.Empty;
+        SubtitleDelayText.Text = "字幕延迟：0.0 秒";
+        _settingTrackCombos = true;
+        try
+        {
+            SubtitleCombo.Items.Clear();
+            AudioCombo.Items.Clear();
+        }
+        finally
+        {
+            _settingTrackCombos = false;
+        }
 
         var progress = new Progress<TorrentStatus>(status =>
         {
@@ -313,6 +331,248 @@ public sealed partial class PlayerPage : Page
         LoadingLayer.Visibility = Visibility.Collapsed;
         PlayPauseButton.IsEnabled = true;
         SeekSlider.IsEnabled = true;
+        _ = TryAutoSelectChineseSubtitleAsync();
+    }
+
+    // ----------------------------------------------------------- subtitles / tracks
+
+    private async void TracksFlyout_Opening(object sender, object e)
+    {
+        await RefreshTracksAsync();
+    }
+
+    private async Task RefreshTracksAsync()
+    {
+        var mpv = _mpv;
+        if (mpv is null)
+        {
+            TracksStatusText.Text = "播放器还没有准备好。";
+            return;
+        }
+
+        try
+        {
+            var tracks = await mpv.GetTracksAsync();
+            var subtitles = tracks.Where(track => track.Type == "sub").ToList();
+            var audios = tracks.Where(track => track.Type == "audio").ToList();
+
+            _settingTrackCombos = true;
+            try
+            {
+                SubtitleCombo.Items.Clear();
+                SubtitleCombo.Items.Add(new ComboBoxItem { Content = "关闭字幕", Tag = null });
+                foreach (var track in subtitles)
+                {
+                    var label = !string.IsNullOrWhiteSpace(track.Title)
+                        ? track.Title!
+                        : !string.IsNullOrWhiteSpace(track.Language)
+                            ? track.Language!
+                            : "字幕";
+                    if (track.IsExternal)
+                    {
+                        label += "（外挂）";
+                    }
+
+                    SubtitleCombo.Items.Add(new ComboBoxItem { Content = label, Tag = track.Id });
+                }
+
+                var selectedSubtitle = subtitles.FirstOrDefault(track => track.Selected);
+                SubtitleCombo.SelectedIndex = selectedSubtitle is null
+                    ? 0
+                    : Math.Max(0, subtitles.IndexOf(selectedSubtitle) + 1);
+
+                AudioCombo.Items.Clear();
+                foreach (var track in audios)
+                {
+                    var label = !string.IsNullOrWhiteSpace(track.Title)
+                        ? track.Title!
+                        : !string.IsNullOrWhiteSpace(track.Language)
+                            ? track.Language!
+                            : "音轨";
+                    if (!string.IsNullOrWhiteSpace(track.Codec))
+                    {
+                        label += " · " + track.Codec;
+                    }
+
+                    AudioCombo.Items.Add(new ComboBoxItem { Content = label, Tag = track.Id });
+                }
+
+                var selectedAudio = audios.FirstOrDefault(track => track.Selected);
+                AudioCombo.SelectedIndex = selectedAudio is null
+                    ? -1
+                    : audios.IndexOf(selectedAudio);
+            }
+            finally
+            {
+                _settingTrackCombos = false;
+            }
+
+            _subtitleDelay = await mpv.GetSubtitleDelayAsync();
+            UpdateSubtitleDelayText();
+            TracksStatusText.Text = subtitles.Count == 0 && audios.Count == 0
+                ? "这个片源没有可列出的音轨或字幕。"
+                : $"字幕 {subtitles.Count} 条 · 音轨 {audios.Count} 条";
+        }
+        catch (Exception ex)
+        {
+            TracksStatusText.Text = "读取轨道失败：" + ex.Message;
+        }
+    }
+
+    private async void SubtitleCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_settingTrackCombos || _mpv is null)
+        {
+            return;
+        }
+
+        if (SubtitleCombo.SelectedItem is ComboBoxItem { Tag: int id })
+        {
+            await _mpv.SelectTrackAsync("sub", id);
+        }
+        else if (SubtitleCombo.SelectedIndex == 0)
+        {
+            await _mpv.SelectTrackAsync("sub", null);
+        }
+    }
+
+    private async void AudioCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_settingTrackCombos || _mpv is null)
+        {
+            return;
+        }
+
+        if (AudioCombo.SelectedItem is ComboBoxItem { Tag: int id })
+        {
+            await _mpv.SelectTrackAsync("audio", id);
+        }
+    }
+
+    private void UpdateSubtitleDelayText()
+    {
+        SubtitleDelayText.Text = $"字幕延迟：{_subtitleDelay:+0.0;-0.0;0.0} 秒";
+    }
+
+    private async Task AdjustSubtitleDelayAsync(double delta, bool reset = false)
+    {
+        var mpv = _mpv;
+        if (mpv is null)
+        {
+            return;
+        }
+
+        var target = reset ? 0 : Math.Clamp(Math.Round(_subtitleDelay + delta, 1), -60, 60);
+        if (await mpv.SetSubtitleDelayAsync(target))
+        {
+            _subtitleDelay = target;
+            UpdateSubtitleDelayText();
+        }
+    }
+
+    private async void SubtitleEarlier_Click(object sender, RoutedEventArgs e) =>
+        await AdjustSubtitleDelayAsync(-0.1);
+
+    private async void SubtitleLater_Click(object sender, RoutedEventArgs e) =>
+        await AdjustSubtitleDelayAsync(0.1);
+
+    private async void SubtitleReset_Click(object sender, RoutedEventArgs e) =>
+        await AdjustSubtitleDelayAsync(0, reset: true);
+
+    private async void AddSubtitleButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_mpv is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var picker = new FileOpenPicker
+            {
+                SuggestedStartLocation = PickerLocationId.Downloads,
+                ViewMode = PickerViewMode.List,
+            };
+            foreach (var extension in new[] { ".srt", ".ass", ".ssa", ".vtt" })
+            {
+                picker.FileTypeFilter.Add(extension);
+            }
+
+            WinRT.Interop.InitializeWithWindow.Initialize(
+                picker,
+                WinRT.Interop.WindowNative.GetWindowHandle(App.Shell));
+            var file = await picker.PickSingleFileAsync();
+            if (file is null || _mpv is null)
+            {
+                return;
+            }
+
+            var ok = await _mpv.AddSubtitleAsync(file.Path, Path.GetFileNameWithoutExtension(file.Name), "chi");
+            if (!ok)
+            {
+                TracksStatusText.Text = "mpv 未能加载这个字幕文件。";
+                return;
+            }
+
+            await RefreshTracksAsync();
+        }
+        catch (Exception ex)
+        {
+            TracksStatusText.Text = "加载字幕失败：" + ex.Message;
+        }
+    }
+
+    private async Task TryAutoSelectChineseSubtitleAsync()
+    {
+        if (_autoSubtitleTried)
+        {
+            return;
+        }
+
+        _autoSubtitleTried = true;
+        var mpv = _mpv;
+        if (mpv is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var tracks = await mpv.GetTracksAsync();
+            if (tracks.Any(track => track.Type == "sub" && track.Selected))
+            {
+                return;
+            }
+
+            var chinese = tracks.FirstOrDefault(track => track.Type == "sub" && IsChineseTrack(track));
+            if (chinese is not null)
+            {
+                await mpv.SelectTrackAsync("sub", chinese.Id);
+            }
+        }
+        catch
+        {
+            // Auto-selection is best-effort; the user can still pick a track manually.
+        }
+    }
+
+    private static bool IsChineseTrack(MpvTrack track)
+    {
+        var lang = (track.Language ?? string.Empty).ToLowerInvariant();
+        if (lang is "zh" or "zho" or "chi" or "chs" or "cht" ||
+            lang.StartsWith("zh-", StringComparison.Ordinal) ||
+            lang.StartsWith("zh_", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        var title = track.Title ?? string.Empty;
+        return title.Contains("中文", StringComparison.Ordinal) ||
+               title.Contains("简体", StringComparison.Ordinal) ||
+               title.Contains("繁体", StringComparison.Ordinal) ||
+               title.Contains("中字", StringComparison.Ordinal) ||
+               title.Contains("中英", StringComparison.Ordinal) ||
+               title.Contains("Chinese", StringComparison.OrdinalIgnoreCase);
     }
 
     private void ShowPlaybackError(string message)
@@ -507,4 +767,57 @@ public sealed partial class PlayerPage : Page
     internal string StatusForSmoke => StatusText.Text;
 
     internal string? ErrorForSmoke => _lastError;
+
+    internal async Task<bool> AddExternalSubtitleForSmokeAsync(string path)
+    {
+        var mpv = _mpv;
+        if (mpv is null)
+        {
+            return false;
+        }
+
+        var ok = await mpv.AddSubtitleAsync(path, "CloudTV 外挂字幕", "chi");
+        if (!ok)
+        {
+            return false;
+        }
+
+        var tracks = await mpv.GetTracksAsync();
+        return tracks.Any(track => track.Type == "sub" && track.IsExternal && track.Selected);
+    }
+
+    internal async Task<(int SubtitleTracks, bool SubtitleSelected, double Delay)> SubtitleStateForSmokeAsync()
+    {
+        var mpv = _mpv;
+        if (mpv is null)
+        {
+            return (0, false, 0);
+        }
+
+        var tracks = await mpv.GetTracksAsync();
+        return (
+            tracks.Count(track => track.Type == "sub"),
+            tracks.Any(track => track.Type == "sub" && track.Selected),
+            await mpv.GetSubtitleDelayAsync());
+    }
+
+    internal async Task<int> AudioTrackCountForSmokeAsync()
+    {
+        var mpv = _mpv;
+        return mpv is null ? 0 : (await mpv.GetTracksAsync()).Count(track => track.Type == "audio");
+    }
+
+    internal async Task<bool> SetSubtitleDelayForSmokeAsync(double seconds)
+    {
+        var mpv = _mpv;
+        if (mpv is null || !await mpv.SetSubtitleDelayAsync(seconds))
+        {
+            return false;
+        }
+
+        var actual = await mpv.GetSubtitleDelayAsync();
+        _subtitleDelay = actual;
+        UpdateSubtitleDelayText();
+        return Math.Abs(actual - seconds) < 0.06;
+    }
 }

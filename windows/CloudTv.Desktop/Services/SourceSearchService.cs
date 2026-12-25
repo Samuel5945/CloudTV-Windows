@@ -53,6 +53,7 @@ public static class SourceSearchService
         MediaItem item,
         int season,
         int episode,
+        AppSettings settings,
         CancellationToken token = default)
     {
         if (item.IsSeries && (season <= 0 || episode <= 0))
@@ -64,12 +65,21 @@ public static class SourceSearchService
         var errors = new List<Exception>();
         var tasks = new List<Task<List<CandidateDraft>>>();
 
-        if (item.ImdbId.StartsWith("tt", StringComparison.OrdinalIgnoreCase))
+        if (settings.EnableTorrentio && item.ImdbId.StartsWith("tt", StringComparison.OrdinalIgnoreCase))
         {
             tasks.Add(RunSafeAsync(() => SearchTorrentioAsync(item, season, episode, token), errors));
         }
 
-        tasks.Add(RunSafeAsync(() => SearchKnabenAsync(item, season, episode, token), errors));
+        if (settings.EnableKnaben)
+        {
+            tasks.Add(RunSafeAsync(() => SearchKnabenAsync(item, season, episode, token), errors));
+        }
+
+        if (tasks.Count == 0)
+        {
+            throw new InvalidOperationException("没有启用的片源搜索来源。请到「设置 → 片源搜索来源」开启 Torrentio 或 Knaben。");
+        }
+
         var results = await Task.WhenAll(tasks);
         drafts.AddRange(results.SelectMany(list => list));
 

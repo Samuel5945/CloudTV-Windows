@@ -12,7 +12,7 @@
                 <StackPanel Spacing="5">
                     <TextBlock Text="设置" Style="{StaticResource PageTitleStyle}" />
                     <TextBlock
-                        Text="播放、网盘连接与关于 CloudTV for Windows 0.2。"
+                        Text="播放、网盘连接与关于 CloudTV for Windows 0.3。"
                         Style="{StaticResource CaptionStyle}"
                         FontSize="13.5" />
                 </StackPanel>
@@ -137,6 +137,105 @@
                     </StackPanel>
                 </Border>
 
+                <!-- Search source management -->
+                <Border Style="{StaticResource SurfaceCardStyle}" Padding="18,15">
+                    <StackPanel Spacing="12">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <Border
+                                Width="34"
+                                Height="34"
+                                CornerRadius="10"
+                                Background="#FF1B2C45"
+                                VerticalAlignment="Center">
+                                <FontIcon
+                                    FontFamily="Segoe MDL2 Assets"
+                                    Glyph="&#xE721;"
+                                    FontSize="14"
+                                    Foreground="{StaticResource AccentBrush}" />
+                            </Border>
+                            <StackPanel Spacing="1" VerticalAlignment="Center">
+                                <TextBlock
+                                    Text="片源搜索来源"
+                                    FontSize="17"
+                                    FontWeight="SemiBold"
+                                    Foreground="{StaticResource TextPrimaryBrush}" />
+                                <TextBlock
+                                    Text="关闭后，详情页查源不会再请求对应索引。"
+                                    FontSize="12"
+                                    Foreground="{StaticResource TextTertiaryBrush}" />
+                            </StackPanel>
+                        </StackPanel>
+
+                        <Border Height="1" Background="{StaticResource HairlineBrush}" />
+
+                        <Grid ColumnSpacing="16">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="2">
+                                <TextBlock
+                                    Text="Torrentio"
+                                    FontSize="14"
+                                    FontWeight="SemiBold"
+                                    Foreground="{StaticResource TextPrimaryBrush}" />
+                                <TextBlock
+                                    Text="按 IMDb 编号查询；免费磁力，与 Knaben 结果按 info hash 合并。"
+                                    FontSize="12"
+                                    Foreground="{StaticResource TextTertiaryBrush}" />
+                            </StackPanel>
+                            <ToggleSwitch
+                                x:Name="TorrentioSwitch"
+                                Grid.Column="1"
+                                Tag="torrentio"
+                                OnContent=""
+                                OffContent=""
+                                MinWidth="0"
+                                VerticalAlignment="Center"
+                                Toggled="Setting_Toggled" />
+                        </Grid>
+
+                        <Grid ColumnSpacing="16">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="2">
+                                <TextBlock
+                                    Text="Knaben"
+                                    FontSize="14"
+                                    FontWeight="SemiBold"
+                                    Foreground="{StaticResource TextPrimaryBrush}" />
+                                <TextBlock
+                                    Text="按片名、年份、季集查询公开索引；免费磁力。"
+                                    FontSize="12"
+                                    Foreground="{StaticResource TextTertiaryBrush}" />
+                            </StackPanel>
+                            <ToggleSwitch
+                                x:Name="KnabenSwitch"
+                                Grid.Column="1"
+                                Tag="knaben"
+                                OnContent=""
+                                OffContent=""
+                                MinWidth="0"
+                                VerticalAlignment="Center"
+                                Toggled="Setting_Toggled" />
+                        </Grid>
+
+                        <Border
+                            Background="#FF101C2E"
+                            CornerRadius="10"
+                            Padding="12,9">
+                            <TextBlock
+                                Text="阿里云盘、夸克网盘、百度网盘的搜索尚未接入，本版不会查询它们。来源管理已覆盖当前可用的 Torrentio 与 Knaben。"
+                                FontSize="12"
+                                Foreground="{StaticResource TextTertiaryBrush}"
+                                TextWrapping="Wrap"
+                                LineHeight="19" />
+                        </Border>
+                    </StackPanel>
+                </Border>
+
                 <!-- Cloud drive connections -->
                 <Border Style="{StaticResource SurfaceCardStyle}" Padding="18,15">
                     <StackPanel Spacing="12">
@@ -160,7 +259,7 @@
                                     FontWeight="SemiBold"
                                     Foreground="{StaticResource TextPrimaryBrush}" />
                                 <TextBlock
-                                    Text="完整版会在这里连接网盘，授权与令牌只保存在本机。"
+                                    Text="后续会在这里连接阿里云盘、夸克网盘与百度网盘；授权与令牌只保存在本机。"
                                     FontSize="12"
                                     Foreground="{StaticResource TextTertiaryBrush}" />
                             </StackPanel>
@@ -250,6 +349,47 @@
                             </Border>
                         </Grid>
 
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="34" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Border
+                                Width="32"
+                                Height="32"
+                                CornerRadius="9"
+                                Background="#FF2932E1"
+                                VerticalAlignment="Center">
+                                <TextBlock
+                                    Text="百"
+                                    FontSize="14"
+                                    FontWeight="SemiBold"
+                                    Foreground="White"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center" />
+                            </Border>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                <TextBlock
+                                    Text="百度网盘"
+                                    FontSize="14"
+                                    FontWeight="SemiBold"
+                                    Foreground="{StaticResource TextPrimaryBrush}" />
+                                <TextBlock
+                                    Text="登录后读取分享、转存并获取播放地址。"
+                                    FontSize="12"
+                                    Foreground="{StaticResource TextTertiaryBrush}" />
+                            </StackPanel>
+                            <Border
+                                Grid.Column="2"
+                                Background="#FF16273E"
+                                CornerRadius="7"
+                                Padding="9,4"
+                                VerticalAlignment="Center">
+                                <TextBlock Text="未接入" FontSize="11.5" Foreground="{StaticResource TextTertiaryBrush}" />
+                            </Border>
+                        </Grid>
+
                         <Border
                             Background="{StaticResource AccentSoftBrush}"
                             CornerRadius="10"
@@ -306,7 +446,7 @@
                             Margin="0,2,0,0" />
                         <StackPanel Grid.Column="1" Spacing="4" Margin="0,2,0,0">
                             <TextBlock
-                                Text="CloudTV for Windows · 0.2.0"
+                                Text="CloudTV for Windows · 0.3.0"
                                 FontSize="15"
                                 FontWeight="SemiBold"
                                 Foreground="{StaticResource TextPrimaryBrush}" />

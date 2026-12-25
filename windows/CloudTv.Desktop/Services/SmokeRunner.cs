@@ -244,12 +244,36 @@ public static class SmokeRunner
 
                     if (player?.IsPlayingForSmoke == true)
                     {
+                        var subtitlePath = Path.Combine(outputDirectory, "sintel-smoke.srt");
+                        await File.WriteAllTextAsync(
+                            subtitlePath,
+                            "1\n00:00:00,000 --> 00:00:45,000\nCloudTV · 外挂字幕已加载\n");
+                        var subtitleAdded = await player.AddExternalSubtitleForSmokeAsync(subtitlePath);
+                        await Task.Delay(400);
+                        var subtitleState = await player.SubtitleStateForSmokeAsync();
+                        checks.Add(new Check(
+                            "外挂字幕已加载并选中",
+                            subtitleAdded && subtitleState.SubtitleSelected && subtitleState.SubtitleTracks > 0,
+                            $"tracks={subtitleState.SubtitleTracks}, selected={subtitleState.SubtitleSelected}, added={subtitleAdded}"));
+                        var audioTracks = await player.AudioTrackCountForSmokeAsync();
+                        checks.Add(new Check(
+                            "音轨列表可读取",
+                            audioTracks >= 1,
+                            $"audioTracks={audioTracks}"));
+
                         // The film fades in from black for the first few seconds.
                         // Wait until a real snowy frame is visible for the live shot.
                         await Task.Delay(5200);
                         await ShotAsync(window, outputDirectory, "16-player.png", screenshots);
                         // run-smoke.ps1 captures the live mpv window in this window.
                         await Task.Delay(2600);
+                        var delayOk = await player.SetSubtitleDelayForSmokeAsync(0.3);
+                        var delayedState = await player.SubtitleStateForSmokeAsync();
+                        checks.Add(new Check(
+                            "字幕延迟可调（+0.3 秒）",
+                            delayOk,
+                            $"sub-delay={delayedState.Delay:0.0}s"));
+                        await player.SetSubtitleDelayForSmokeAsync(0);
                         checks.Add(new Check(
                             "mpv 返回有效时长与播放进度",
                             player.DurationForSmoke > 0 && player.PositionForSmoke > 0.05,
@@ -289,6 +313,20 @@ public static class SmokeRunner
                 settings.ScrollForSmoke(520);
                 await Task.Delay(650);
                 await ShotAsync(window, outputDirectory, "20-settings-more.png", screenshots);
+
+                settings.ToggleKnabenForSmoke();
+                await Task.Delay(300);
+                var knabenOff = !settings.KnabenEnabledForSmoke;
+                window.Navigate("detail", "interstellar");
+                var noKnabenDetail = await WaitForDetailAsync(window, 45000, "关闭 Knaben 后的《星际穿越》片源");
+                var origins = noKnabenDetail.SourcesForSmoke.Select(source => source.Origin).ToList();
+                checks.Add(new Check(
+                    "关闭 Knaben 后不再查询该来源",
+                    knabenOff && noKnabenDetail.SourceCountForSmoke > 0 &&
+                    origins.All(origin => !origin.Contains("Knaben", StringComparison.OrdinalIgnoreCase)),
+                    $"sources={noKnabenDetail.SourceCountForSmoke}, origins=[{string.Join(",", origins.Distinct())}]"));
+                App.Store.State.Settings.EnableKnaben = true;
+                App.Store.Save();
             }
 
             window.Navigate("home");
@@ -308,7 +346,7 @@ public static class SmokeRunner
 
         var report = new
         {
-            app = "CloudTV for Windows 0.2.0",
+            app = "CloudTV for Windows 0.3.0",
             startedAt = startedAt.ToString("O"),
             completedAt = DateTimeOffset.Now.ToString("O"),
             catalog = new

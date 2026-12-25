@@ -6,6 +6,15 @@ using System.Text.Json;
 
 namespace CloudTv.Desktop.Services;
 
+public sealed record MpvTrack(
+    int Id,
+    string Type,
+    string? Title,
+    string? Language,
+    string? Codec,
+    bool Selected,
+    bool IsExternal);
+
 /// <summary>
 /// One embedded mpv process. A Win32 child window is positioned over the XAML
 /// video surface and passed to mpv via --wid. The mpv IPC pipe powers the
@@ -204,6 +213,84 @@ public sealed class MpvPlaybackSession : IAsyncDisposable
         await _ipc.CommandAsync("seek", clamped, "absolute+exact");
         Position = clamped;
         Ended = false;
+    }
+
+    public async Task<IReadOnlyList<MpvTrack>> GetTracksAsync(CancellationToken token = default)
+    {
+        if (_ipc is null)
+        {
+            return [];
+        }
+
+        var data = await _ipc.GetPropertyAsync("track-list", token);
+        if (data is not { ValueKind: JsonValueKind.Array } list)
+        {
+            return [];
+        }
+
+        var tracks = new List<MpvTrack>();
+        foreach (var entry in list.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object)
+            {
+                continue;
+            }
+
+            var id = entry.TryGetProperty("id", out var idElement) && idElement.TryGetInt32(out var value) ? value : 0;
+            var type = entry.TryGetProperty("type", out var typeElement) && typeElement.ValueKind == JsonValueKind.String
+                ? typeElement.GetString() ?? "unknown"
+                : "unknown";
+            var title = entry.TryGetProperty("title", out var titleElement) && titleElement.ValueKind == JsonValueKind.String
+                ? titleElement.GetString()
+                : null;
+            var language = entry.TryGetProperty("lang", out var langElement) && langElement.ValueKind == JsonValueKind.String
+                ? langElement.GetString()
+                : null;
+            var codec = entry.TryGetProperty("codec", out var codecElement) && codecElement.ValueKind == JsonValueKind.String
+                ? codecElement.GetString()
+                : null;
+            var selected = entry.TryGetProperty("selected", out var selectedElement) &&
+                           selectedElement.ValueKind == JsonValueKind.True;
+            var external = entry.TryGetProperty("external", out var externalElement) &&
+                           externalElement.ValueKind == JsonValueKind.True;
+            tracks.Add(new MpvTrack(id, type, title, language, codec, selected, external));
+        }
+
+        return tracks;
+    }
+
+    public async Task<bool> SelectTrackAsync(string type, int? id)
+    {
+        if (_ipc is null)
+        {
+            return false;
+        }
+
+        var property = type == "audio" ? "aid" : "sid";
+        object value = id is int trackId ? trackId : "no";
+        return await _ipc.CommandAsync("set_property", property, value);
+    }
+
+    public async Task<double> GetSubtitleDelayAsync(CancellationToken token = default) =>
+        await GetNumberAsync("sub-delay", token) ?? 0;
+
+    public async Task<bool> SetSubtitleDelayAsync(double seconds) =>
+        _ipc is not null && await _ipc.CommandAsync("set_property", "sub-delay", Math.Round(seconds, 3));
+
+    public async Task<double> GetSpeedAsync(CancellationToken token = default) =>
+        await GetNumberAsync("speed", token) ?? 1;
+
+    public async Task<bool> SetSpeedAsync(double speed) =>
+        _ipc is not null && await _ipc.CommandAsync("set_property", "speed", Math.Round(speed, 2));
+
+    public async Task<bool> AddSubtitleAsync(string path, string title, string language = "chi")
+    {
+        if (_ipc is null)
+        {
+            return false;
+        }
+
+        return await _ipc.CommandAsync("sub-add", path, "select", title, language);
     }
 
     public void UpdateBounds(int x, int y, int width, int height)

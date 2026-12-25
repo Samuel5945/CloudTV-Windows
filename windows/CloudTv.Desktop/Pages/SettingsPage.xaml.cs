@@ -21,6 +21,8 @@ public sealed partial class SettingsPage : Page
         HardwareSwitch.IsOn = settings.HardwareDecoding;
         AutoAlignSwitch.IsOn = settings.AutoAlignSubtitles;
         AutoPlaySwitch.IsOn = settings.AutoPlay;
+        TorrentioSwitch.IsOn = settings.EnableTorrentio;
+        KnabenSwitch.IsOn = settings.EnableKnaben;
         _loading = false;
         SavedText.Text = "偏好会自动保存在本机。";
     }
@@ -44,6 +46,12 @@ public sealed partial class SettingsPage : Page
             case "autoplay":
                 settings.AutoPlay = toggle.IsOn;
                 break;
+            case "torrentio":
+                settings.EnableTorrentio = toggle.IsOn;
+                break;
+            case "knaben":
+                settings.EnableKnaben = toggle.IsOn;
+                break;
         }
 
         App.Store.Save();
@@ -58,4 +66,8 @@ public sealed partial class SettingsPage : Page
     internal void ToggleHardwareForSmoke() => HardwareSwitch.IsOn = !HardwareSwitch.IsOn;
 
     internal bool HardwareDecodingForSmoke => App.Store.State.Settings.HardwareDecoding;
+
+    internal void ToggleKnabenForSmoke() => KnabenSwitch.IsOn = !KnabenSwitch.IsOn;
+
+    internal bool KnabenEnabledForSmoke => App.Store.State.Settings.EnableKnaben;
 }
