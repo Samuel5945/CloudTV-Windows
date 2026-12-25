@@ -416,7 +416,7 @@ public static class SmokeRunner
 
         var report = new
         {
-            app = "CloudTV for Windows 0.5.0",
+            app = "CloudTV for Windows 0.6.0",
             startedAt = startedAt.ToString("O"),
             completedAt = DateTimeOffset.Now.ToString("O"),
             catalog = new

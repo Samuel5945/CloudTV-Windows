@@ -12,6 +12,7 @@ public partial class App : Application
     public static string StorageRoot { get; private set; } = null!;
     public static bool IsSmoke { get; private set; }
     public static string? SmokeOutput { get; private set; }
+    private static CloudLoginWindow? _standaloneLoginWindow;
 
     public App()
     {
@@ -80,6 +81,14 @@ public partial class App : Application
         Store = new LocalStore(storageRoot);
         Online = new OnlineCatalog(Catalog, Path.Combine(storageRoot, "online-cache.json"));
         Log("Catalog and store loaded");
+
+        var cloudLoginIndex = Array.IndexOf(commandLine, "--cloud-login");
+        if (cloudLoginIndex >= 0 && cloudLoginIndex + 1 < commandLine.Length)
+        {
+            _standaloneLoginWindow = new CloudLoginWindow(commandLine[cloudLoginIndex + 1]);
+            _standaloneLoginWindow.Activate();
+            return;
+        }
 
         var torrentTestIndex = Array.IndexOf(commandLine, "--torrent-test");
         if (torrentTestIndex >= 0 && torrentTestIndex + 2 < commandLine.Length)

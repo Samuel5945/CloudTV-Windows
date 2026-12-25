@@ -1,12 +1,14 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
+using CloudTv.Desktop.Services;
 
 namespace CloudTv.Desktop.Pages;
 
 public sealed partial class SettingsPage : Page
 {
     private bool _loading;
+    private CloudLoginWindow? _loginWindow;
 
     public SettingsPage()
     {
@@ -28,6 +30,7 @@ public sealed partial class SettingsPage : Page
         BaiduShareSwitch.IsOn = settings.SearchBaiduShares;
         _loading = false;
         SavedText.Text = "偏好会自动保存在本机。";
+        UpdateCloudLoginUi();
     }
 
     private void Setting_Toggled(object sender, RoutedEventArgs e)
@@ -86,4 +89,51 @@ public sealed partial class SettingsPage : Page
     internal void ToggleQuarkShareForSmoke() => QuarkShareSwitch.IsOn = !QuarkShareSwitch.IsOn;
 
     internal bool QuarkShareEnabledForSmoke => App.Store.State.Settings.SearchQuarkShares;
+
+    private void UpdateCloudLoginUi()
+    {
+        var hasQuark = CloudCredentialStore.Get("quark") is not null;
+        QuarkSessionText.Text = hasQuark ? "已保存会话" : "未连接";
+        QuarkLoginButton.Content = hasQuark ? "重新登录" : "扫码登录";
+        QuarkLogoutButton.Visibility = hasQuark ? Visibility.Visible : Visibility.Collapsed;
+
+        var hasBaidu = CloudCredentialStore.Get("baidu") is not null;
+        BaiduSessionText.Text = hasBaidu ? "已保存会话" : "未连接";
+        BaiduLoginButton.Content = hasBaidu ? "重新登录" : "扫码登录";
+        BaiduLogoutButton.Visibility = hasBaidu ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ShowCloudLogin(string provider)
+    {
+        if (_loginWindow is not null)
+        {
+            _loginWindow.Activate();
+            return;
+        }
+
+        var window = new CloudLoginWindow(provider);
+        _loginWindow = window;
+        window.Closed += (_, _) =>
+        {
+            _loginWindow = null;
+            UpdateCloudLoginUi();
+        };
+        window.Activate();
+    }
+
+    private void QuarkLogin_Click(object sender, RoutedEventArgs e) => ShowCloudLogin("quark");
+
+    private void BaiduLogin_Click(object sender, RoutedEventArgs e) => ShowCloudLogin("baidu");
+
+    private void QuarkLogout_Click(object sender, RoutedEventArgs e)
+    {
+        CloudCredentialStore.Clear("quark");
+        UpdateCloudLoginUi();
+    }
+
+    private void BaiduLogout_Click(object sender, RoutedEventArgs e)
+    {
+        CloudCredentialStore.Clear("baidu");
+        UpdateCloudLoginUi();
+    }
 }
