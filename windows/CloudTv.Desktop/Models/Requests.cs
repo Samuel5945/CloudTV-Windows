@@ -6,4 +6,9 @@ public sealed record PlaybackStartRequest(
     MediaItem Media,
     SourceCandidate Source,
     int Season = 0,
-    int Episode = 0);
+    int Episode = 0,
+    string? DirectUrl = null,
+    string? DirectFileName = null,
+    string? DirectHeaderFields = null,
+    bool DirectInsecureTls = false,
+    long DirectLength = 0);

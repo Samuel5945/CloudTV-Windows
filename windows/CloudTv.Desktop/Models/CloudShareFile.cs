@@ -10,6 +10,7 @@ public sealed class CloudShareFile
     public string Fid { get; init; } = string.Empty;
     public string FidToken { get; init; } = string.Empty;
     public string ParentId { get; init; } = string.Empty;
+    public CloudShare? Share { get; init; }
 
     public string SizeText
     {

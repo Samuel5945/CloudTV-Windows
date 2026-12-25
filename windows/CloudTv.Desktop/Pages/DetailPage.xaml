@@ -182,6 +182,7 @@
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Spacing="2">
                         <TextBlock
@@ -209,6 +210,16 @@
                             FontWeight="SemiBold"
                             Foreground="{StaticResource AccentBrush}" />
                     </Border>
+                    <Button
+                        Grid.Column="2"
+                        Content="转存并播放"
+                        Style="{StaticResource SecondaryButtonStyle}"
+                        Padding="11,7,11,7"
+                        FontSize="12"
+                        VerticalAlignment="Center"
+                        Click="CloudShareFilePlay_Click"
+                        Tag="{x:Bind}"
+                        AutomationProperties.Name="转存到夸克网盘并播放" />
                 </Grid>
             </Border>
         </DataTemplate>

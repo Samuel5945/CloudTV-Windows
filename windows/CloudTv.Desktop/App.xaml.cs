@@ -1,4 +1,6 @@
 using CloudTv.Desktop.Services;
+using CloudTv.Desktop.Models;
+using CloudTv.Desktop.Pages;
 using Microsoft.UI.Xaml;
 
 namespace CloudTv.Desktop;
@@ -85,6 +87,24 @@ public partial class App : Application
         Online = new OnlineCatalog(Catalog, Path.Combine(storageRoot, "online-cache.json"));
         Log("Catalog and store loaded");
 
+        if (commandLine.Contains("--quark-verify"))
+        {
+            Shell = new MainWindow();
+            Shell.Activate();
+            Shell.Navigate("home");
+            _ = Task.Run(RunQuarkVerifyAsync);
+            return;
+        }
+
+        if (commandLine.Contains("--quark-play-verify"))
+        {
+            Shell = new MainWindow();
+            Shell.Activate();
+            Shell.Navigate("home");
+            _ = Task.Run(RunQuarkPlayVerifyAsync);
+            return;
+        }
+
         var cloudLoginIndex = Array.IndexOf(commandLine, "--cloud-login");
         if (cloudLoginIndex >= 0 && cloudLoginIndex + 1 < commandLine.Length)
         {
@@ -157,6 +177,164 @@ public partial class App : Application
         {
             // A stale smoke profile is harmless; the new run overwrites it.
         }
+    }
+
+    private static async Task RunQuarkVerifyAsync()
+    {
+        try
+        {
+            App.Log("QuarkVerify start");
+            var share = new CloudShare
+            {
+                Provider = "quark",
+                Url = "https://pan.quark.cn/s/23a0174e7eb9",
+                Note = "QuarkVerify Interstellar",
+            };
+            var files = await CloudShareService.ListFilesAsync(share);
+            var file = files.OrderByDescending(item => item.Size).First();
+            var playback = await QuarkAccountService.PreparePlaybackAsync(share, file);
+            App.Log($"QuarkVerify transfer OK reused={playback.ReusedExisting} file={file.Name} size={file.Size} urlHost={new Uri(playback.Url).Host}");
+            using var client = new System.Net.Http.HttpClient();
+            using var request = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get, playback.Url);
+            request.Headers.TryAddWithoutValidation("Range", "bytes=0-1023");
+            request.Headers.TryAddWithoutValidation("Referer", "https://pan.quark.cn/");
+            var session = CloudCredentialStore.Get("quark");
+            if (session is not null)
+            {
+                request.Headers.TryAddWithoutValidation("Cookie", session.Cookie);
+            }
+
+            using var response = await client.SendAsync(request);
+            var bytes = await response.Content.ReadAsByteArrayAsync();
+            App.Log($"QuarkVerify HTTP={(int)response.StatusCode} bytes={bytes.Length} magic={Convert.ToHexString(bytes.Take(4).ToArray())}");
+        }
+        catch (Exception ex)
+        {
+            App.Log("QuarkVerify FAILED " + ex);
+        }
+        finally
+        {
+            Environment.Exit(0);
+        }
+    }
+
+    private static async Task RunQuarkPlayVerifyAsync()
+    {
+        try
+        {
+            App.Log("QuarkPlayVerify start");
+            var share = new CloudShare
+            {
+                Provider = "quark",
+                Url = "https://pan.quark.cn/s/23a0174e7eb9",
+                Note = "QuarkPlayVerify Interstellar",
+            };
+            var files = await CloudShareService.ListFilesAsync(share);
+            var file = files.OrderByDescending(item => item.Size).First();
+            var playback = await QuarkAccountService.PreparePlaybackAsync(share, file);
+            var media = Catalog.Find("interstellar") ?? new MediaItem
+            {
+                Id = "interstellar",
+                ImdbId = "tt0816692",
+                Title = "星际穿越",
+                OriginalTitle = "Interstellar",
+                Year = 2014,
+            };
+            var source = new SourceCandidate
+            {
+                Id = "quark-" + playback.FileId,
+                ProviderId = "quark",
+                ProviderName = "夸克网盘",
+                ProviderGlyph = "夸",
+                ProviderColor = "#0E9F8A",
+                FileName = playback.FileName,
+                Tags = ["网盘", "已转存"],
+                SizeText = file.SizeText,
+                Audio = "音轨由播放器读取",
+                Subtitle = "可加载字幕",
+                Score = 0,
+                Origin = "夸克网盘",
+            };
+            var request = new PlaybackStartRequest(
+                media, source, 0, 0, playback.Url, playback.FileName, playback.HeaderFields,
+                DirectLength: file.Size);
+
+            await RunOnUiAsync(() => Shell.Navigate("player", request));
+            var state = "no PlayerPage";
+            for (var attempt = 0; attempt < 120; attempt++)
+            {
+                await Task.Delay(500);
+                var snapshot = await SnapshotPlayerAsync();
+                if (snapshot.Playing)
+                {
+                    state = $"playing pos={snapshot.Position:0.0}s duration={snapshot.Duration:0.0}s";
+                    break;
+                }
+
+                if (snapshot.Error is not null)
+                {
+                    state = "error: " + snapshot.Error;
+                    break;
+                }
+            }
+
+            App.Log("QuarkPlayVerify " + state);
+            if (state.StartsWith("playing", StringComparison.Ordinal))
+            {
+                await Task.Delay(3500);
+                var later = await SnapshotPlayerAsync();
+                App.Log($"QuarkPlayVerify later pos={later.Position:0.0}s duration={later.Duration:0.0}s");
+            }
+        }
+        catch (Exception ex)
+        {
+            App.Log("QuarkPlayVerify FAILED " + ex);
+        }
+        finally
+        {
+            Environment.Exit(0);
+        }
+    }
+
+    private static async Task<(bool Playing, double Position, double Duration, string? Error)> SnapshotPlayerAsync()
+    {
+        var playing = false;
+        var position = 0.0;
+        var duration = 0.0;
+        string? error = null;
+        await RunOnUiAsync(() =>
+        {
+            if (Shell.RootFrameControl.Content is PlayerPage player)
+            {
+                playing = player.IsPlayingForSmoke;
+                position = player.PositionForSmoke;
+                duration = player.DurationForSmoke;
+                error = player.ErrorForSmoke;
+            }
+        });
+        return (playing, position, duration, error);
+    }
+
+    private static Task RunOnUiAsync(Action action)
+    {
+        var completion = new TaskCompletionSource<bool>();
+        if (!Shell.DispatcherQueue.TryEnqueue(() =>
+            {
+                try
+                {
+                    action();
+                    completion.TrySetResult(true);
+                }
+                catch (Exception ex)
+                {
+                    completion.TrySetException(ex);
+                }
+            }))
+        {
+            completion.TrySetException(new InvalidOperationException("UI dispatcher is unavailable."));
+        }
+
+        return completion.Task;
     }
 
     private static async Task RunSmokeAsync()

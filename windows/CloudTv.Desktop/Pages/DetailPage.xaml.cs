@@ -498,6 +498,73 @@ public sealed partial class DetailPage : Page
         }
     }
 
+    private async void CloudShareFilePlay_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: CloudShareFile file })
+        {
+            return;
+        }
+
+        if (file.Provider != "quark")
+        {
+            ShowNotice("目前只接入了夸克网盘的转存与播放；阿里云盘 / 百度网盘还在后续计划里。", InfoBarSeverity.Warning);
+            return;
+        }
+
+        if (CloudCredentialStore.Get("quark") is null)
+        {
+            ShowNotice("请先到「设置 → 网盘连接」扫码登录夸克网盘。", InfoBarSeverity.Warning);
+            return;
+        }
+
+        if (_item is null || file.Share is null)
+        {
+            return;
+        }
+
+        CloudShareFilesStatusText.Text = $"正在转存到 TVCloud 并获取播放地址：{ShortTitle(file.Name, 32)}…";
+        CloudShareFilesLoading.Visibility = Visibility.Visible;
+        try
+        {
+            var playback = await QuarkAccountService.PreparePlaybackAsync(file.Share, file);
+            var source = new SourceCandidate
+            {
+                Id = "quark-" + playback.FileId,
+                ProviderId = "quark",
+                ProviderName = "夸克网盘",
+                ProviderGlyph = "夸",
+                ProviderColor = "#0E9F8A",
+                FileName = playback.FileName,
+                Tags = ["网盘", "已转存"],
+                SizeText = file.SizeText,
+                Audio = "音轨由播放器读取",
+                Subtitle = "可加载字幕",
+                Score = 0,
+                Origin = "夸克网盘",
+            };
+            App.Shell.Navigate(
+                "player",
+                new PlaybackStartRequest(
+                    _item,
+                    source,
+                    CurrentSeason,
+                    CurrentEpisode,
+                    playback.Url,
+                    playback.FileName,
+                    playback.HeaderFields,
+                    DirectLength: file.Size));
+        }
+        catch (Exception ex)
+        {
+            ShowNotice("转存播放失败：" + ex.Message, InfoBarSeverity.Error);
+            CloudShareFilesStatusText.Text = "转存播放失败：" + ex.Message;
+        }
+        finally
+        {
+            CloudShareFilesLoading.Visibility = Visibility.Collapsed;
+        }
+    }
+
     private async Task LoadCloudFilesAsync(CloudShare share)
     {
         _cloudFilesCts?.Cancel();

@@ -112,6 +112,7 @@ public static class CloudShareService
                         Fid = fid,
                         FidToken = ReadString(item, "share_fid_token"),
                         ParentId = parent,
+                        Share = share,
                     });
                 }
             }
@@ -205,6 +206,7 @@ public static class CloudShareService
                             Size = size,
                             Fid = fid,
                             ParentId = parent,
+                            Share = share,
                         });
                     }
                 }

@@ -12,7 +12,7 @@
                 <StackPanel Spacing="5">
                     <TextBlock Text="设置" Style="{StaticResource PageTitleStyle}" />
                     <TextBlock
-                        Text="播放、网盘连接与关于 CloudTV for Windows 0.6。"
+                        Text="播放、网盘连接与关于 CloudTV for Windows 0.7。"
                         Style="{StaticResource CaptionStyle}"
                         FontSize="13.5" />
                 </StackPanel>
@@ -562,7 +562,7 @@
                             Margin="0,2,0,0" />
                         <StackPanel Grid.Column="1" Spacing="4" Margin="0,2,0,0">
                             <TextBlock
-                                Text="CloudTV for Windows · 0.6.0"
+                                Text="CloudTV for Windows · 0.7.0"
                                 FontSize="15"
                                 FontWeight="SemiBold"
                                 Foreground="{StaticResource TextPrimaryBrush}" />

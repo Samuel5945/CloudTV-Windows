@@ -18,6 +18,8 @@ public sealed partial class PlayerPage : Page
 
     private PlaybackStartRequest? _request;
     private TorrentSession? _torrentSession;
+    private RangeHttpServer? _directRangeServer;
+    private Stream? _directRangeStream;
     private MpvPlaybackSession? _mpv;
     private CancellationTokenSource? _playCts;
     private DispatcherQueueTimer? _timer;
@@ -135,6 +137,12 @@ public sealed partial class PlayerPage : Page
 
         try
         {
+            if (!string.IsNullOrWhiteSpace(request.DirectUrl))
+            {
+                await StartDirectPlaybackAsync(request, generation, cts.Token);
+                return;
+            }
+
             var session = await TorrentStreamService.Shared.StartAsync(
                 request.Media,
                 request.Source,
@@ -213,6 +221,80 @@ public sealed partial class PlayerPage : Page
                 ShowPlaybackError(ex.Message);
             }
         }
+    }
+
+    private async Task StartDirectPlaybackAsync(
+        PlaybackStartRequest request,
+        int generation,
+        CancellationToken token)
+    {
+        var fileName = string.IsNullOrWhiteSpace(request.DirectFileName)
+            ? request.Source.FileName
+            : request.DirectFileName!;
+        FileNameText.Text = Path.GetFileName(fileName);
+        LoadingTitle.Text = "正在启动播放器…";
+        LoadingDetail.Text = $"文件：{Path.GetFileName(fileName)}\n正在使用夸克网盘会话打开播放地址…";
+        StatusText.Text = "夸克网盘 · 正在连接播放地址…";
+
+        if (!await WaitForVideoBoundsAsync(token))
+        {
+            throw new InvalidOperationException("播放器区域还没有准备好。");
+        }
+
+        TryGetVideoBounds(out var x, out var y, out var width, out var height);
+        var parent = WinRT.Interop.WindowNative.GetWindowHandle(App.Shell);
+        var playbackUrl = request.DirectUrl!;
+        if (request.DirectLength > 0)
+        {
+            var cookie = CloudCredentialStore.Get("quark")?.Cookie
+                         ?? throw new InvalidOperationException("夸克网盘登录会话已失效，请重新扫码登录。");
+            var stream = new HttpRangeStream(
+                request.DirectUrl!, request.DirectLength, cookie, "https://pan.quark.cn/", QuarkAccountService.UserAgent);
+            var rangeServer = new RangeHttpServer(stream, fileName);
+            _directRangeStream = stream;
+            _directRangeServer = rangeServer;
+            playbackUrl = rangeServer.Url;
+            LoadingDetail.Text = $"文件：{Path.GetFileName(fileName)}\n已通过本机 Range 中转读取夸克网盘片源…";
+        }
+
+        var mpv = await MpvPlaybackSession.StartAsync(
+            parent,
+            x,
+            y,
+            width,
+            height,
+            playbackUrl,
+            App.StorageRoot,
+            App.Store.State.Settings.HardwareDecoding,
+            token);
+
+        if (generation != _generation || token.IsCancellationRequested)
+        {
+            await mpv.DisposeAsync();
+            return;
+        }
+
+        if (!App.Store.State.Settings.AutoPlay)
+        {
+            await mpv.SetPausedAsync(true);
+        }
+
+        _mpv = mpv;
+        LoadingTitle.Text = "正在缓冲画面…";
+        LoadingDetail.Text = $"文件：{Path.GetFileName(fileName)}\nmpv 正在读取夸克网盘片源，请稍候…";
+        App.Store.RecordPlayback(new HistoryRecord
+        {
+            MediaId = request.Media.Id,
+            SourceId = request.Source.Id,
+            SourceLabel = request.Source.SourceLabel,
+            ProviderName = request.Source.ProviderName,
+            SizeText = request.Source.SizeText,
+            Season = request.Season,
+            Episode = request.Episode,
+            WatchedAt = DateTimeOffset.Now,
+        });
+
+        StartTimer(generation, token);
     }
 
     private void ApplyTorrentStatus(TorrentStatus status)
@@ -814,6 +896,17 @@ public sealed partial class PlayerPage : Page
         {
             try { await torrent.DisposeAsync(); } catch { }
         }
+
+        var directServer = _directRangeServer;
+        _directRangeServer = null;
+        if (directServer is not null)
+        {
+            try { await directServer.DisposeAsync(); } catch { }
+        }
+
+        var directStream = _directRangeStream;
+        _directRangeStream = null;
+        try { directStream?.Dispose(); } catch { }
     }
 
     private void Back_Click(object sender, RoutedEventArgs e) => App.Shell.GoBack("home");

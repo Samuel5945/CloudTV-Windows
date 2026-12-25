@@ -62,7 +62,9 @@ public sealed class MpvPlaybackSession : IAsyncDisposable
         string url,
         string storageRoot,
         bool hardwareDecoding,
-        CancellationToken token)
+        CancellationToken token,
+        string? httpHeaderFields = null,
+        bool insecureTls = false)
     {
         var mpvExe = await MpvRuntime.EnsureAsync(storageRoot, token);
         var logs = Path.Combine(storageRoot, "logs");
@@ -102,6 +104,16 @@ public sealed class MpvPlaybackSession : IAsyncDisposable
                      })
             {
                 startInfo.ArgumentList.Add(argument);
+            }
+
+            if (!string.IsNullOrWhiteSpace(httpHeaderFields))
+            {
+                startInfo.ArgumentList.Add("--http-header-fields=" + httpHeaderFields);
+            }
+
+            if (insecureTls)
+            {
+                startInfo.ArgumentList.Add("--tls-verify=no");
             }
 
             process = new Process { StartInfo = startInfo };

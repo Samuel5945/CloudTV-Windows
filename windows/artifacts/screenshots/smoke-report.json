@@ -1,7 +1,7 @@
 {
-  "app": "CloudTV for Windows 0.6.0",
-  "startedAt": "2026-12-26T04:24:18.3979647+08:00",
-  "completedAt": "2026-12-26T04:28:39.4982498+08:00",
+  "app": "CloudTV for Windows 0.7.0",
+  "startedAt": "2026-12-26T04:43:36.8908990+08:00",
+  "completedAt": "2026-12-26T04:46:27.2558611+08:00",
   "catalog": {
     "items": 15,
     "movies": 11,
@@ -52,7 +52,7 @@
     {
       "Name": "片源默认按做种数从高到低排序",
       "Pass": true,
-      "Detail": "top=1365 · Interstellar (2014) (2014) 1080p BrRip x264 - YIFY"
+      "Detail": "top=1365 · Interstellar (2014) (2014) 1080p BrRip x264 -YIFY"
     },
     {
       "Name": "收藏《星际穿越》并持久化",
@@ -92,12 +92,12 @@
     {
       "Name": "Sintel 真实磁力片源通过 mpv 播出首帧",
       "Pass": true,
-      "Detail": "playing pos=0.0s duration=888.0s · attempts=2"
+      "Detail": "playing pos=0.1s duration=889.1s · attempts=1"
     },
     {
       "Name": "外挂字幕已加载并选中",
       "Pass": true,
-      "Detail": "tracks=1, selected=True, added=True"
+      "Detail": "tracks=12, selected=True, added=True"
     },
     {
       "Name": "音轨列表可读取",
@@ -122,7 +122,7 @@
     {
       "Name": "mpv 返回有效时长与播放进度",
       "Pass": true,
-      "Detail": "position=20.5s duration=888.0s"
+      "Detail": "position=9.8s duration=889.1s"
     },
     {
       "Name": "真实播放写入历史记录",
@@ -175,7 +175,7 @@
     "20-settings-more.png",
     "21-home-personalized.png"
   ],
-  "player": "playing pos=0.0s duration=888.0s",
+  "player": "playing pos=0.1s duration=889.1s",
   "error": null,
   "favorites": [
     "interstellar"
@@ -183,13 +183,13 @@
   "history": [
     {
       "MediaId": "tt1727587",
-      "SourceId": "a779fa758f2229586eebc2e5960eb32fe5659596",
-      "SourceLabel": "720P H.264 · 137 MB",
+      "SourceId": "43f4001de4ab25d521c63684e2b69804193ed9d9",
+      "SourceLabel": "1080P · 557 MB",
       "ProviderName": "免费磁力",
-      "SizeText": "137 MB",
+      "SizeText": "557 MB",
       "Season": 0,
       "Episode": 0,
-      "watchedAt": "2026-12-26T04:26:41.6874036+08:00"
+      "watchedAt": "2026-12-26T04:44:34.5587891+08:00"
     }
   ],
   "passed": true
