@@ -109,9 +109,16 @@ public sealed partial class CloudLoginWindow : Window
                 var url = Browser.Source?.AbsoluteUri ?? string.Empty;
                 var onDrivePage = url.Contains("/disk", StringComparison.OrdinalIgnoreCase) ||
                                   url.Contains("/main", StringComparison.OrdinalIgnoreCase);
-                if (signature.Length > 0 && (signature != _loginSignature || onDrivePage))
+                // Baidu sets BDUSS on passport.baidu.com before the sign-in is
+                // finished; saving at that point gives an invalid session. Wait
+                // until the page actually lands on pan.baidu.com/disk/main.
+                var loginComplete = _provider == "baidu"
+                    ? onDrivePage && (Browser.Source?.Host ?? string.Empty).EndsWith("pan.baidu.com", StringComparison.OrdinalIgnoreCase)
+                    : signature.Length > 0 && (signature != _loginSignature || onDrivePage);
+                if (loginComplete)
                 {
                     StatusText.Text = "检测到登录成功，正在保存会话…";
+                    await Task.Delay(800, token);
                     await SaveAndCloseAsync();
                     break;
                 }
