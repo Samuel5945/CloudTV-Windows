@@ -20,6 +20,8 @@ public sealed partial class DetailPage : Page
     private bool _sourceLoading;
     private string? _sourceError;
     private int _sourceGeneration;
+    private CancellationTokenSource? _cloudShareCts;
+    private int _cloudShareGeneration;
 
     public DetailPage()
     {
@@ -56,6 +58,7 @@ public sealed partial class DetailPage : Page
 
         BindItem(_item);
         SetupSelectors(_item);
+        UpdateCloudShareIdleState();
         SortCombo.SelectedIndex = 0;
         await LoadSourcesAsync();
     }
@@ -67,6 +70,10 @@ public sealed partial class DetailPage : Page
         _sourceCts?.Cancel();
         _sourceCts?.Dispose();
         _sourceCts = null;
+        _cloudShareGeneration++;
+        _cloudShareCts?.Cancel();
+        _cloudShareCts?.Dispose();
+        _cloudShareCts = null;
         _noticeTimer?.Stop();
     }
 
@@ -368,6 +375,108 @@ public sealed partial class DetailPage : Page
 
     private void Back_Click(object sender, RoutedEventArgs e) => App.Shell.GoBack("home");
 
+    // --------------------------------------------------- PanSou cloud-share links
+
+    private void UpdateCloudShareIdleState()
+    {
+        var any = PanSouShareService.AnyShareSearchEnabled(App.Store.State.Settings);
+        SearchCloudSharesButton.IsEnabled = any;
+        if (!any)
+        {
+            CloudShareSubtitle.Text = "网盘分享搜索已在设置中全部关闭。";
+            CloudShareMessage.Text = "在「设置 → 片源搜索来源」中开启阿里云盘 / 夸克 / 百度中的至少一个。";
+            CloudShareMessage.Visibility = Visibility.Visible;
+        }
+    }
+
+    private async void SearchCloudShares_Click(object sender, RoutedEventArgs e) => await LoadCloudSharesAsync();
+
+    private async Task LoadCloudSharesAsync()
+    {
+        if (_item is null)
+        {
+            return;
+        }
+
+        var settings = App.Store.State.Settings;
+        if (!PanSouShareService.AnyShareSearchEnabled(settings))
+        {
+            UpdateCloudShareIdleState();
+            return;
+        }
+
+        _cloudShareCts?.Cancel();
+        _cloudShareCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _cloudShareCts = cts;
+        var generation = ++_cloudShareGeneration;
+
+        SearchCloudSharesButton.IsEnabled = false;
+        CloudShareLoading.Visibility = Visibility.Visible;
+        CloudShareMessage.Visibility = Visibility.Collapsed;
+        CloudShareRepeater.ItemsSource = null;
+        CloudShareStatusText.Text = "正在搜索网盘分享，首次可能需要十余秒…";
+
+        try
+        {
+            var shares = await PanSouShareService.SearchAsync(_item, settings, App.StorageRoot, cts.Token);
+            if (generation != _cloudShareGeneration)
+            {
+                return;
+            }
+
+            CloudShareRepeater.ItemsSource = shares;
+            CloudShareMessage.Text = shares.Count == 0
+                ? "没有找到已开启网盘中的公开分享链接。可以稍后重试，或在设置中开启更多网盘。"
+                : $"找到 {shares.Count} 条分享链接（仅链接，不含账号转存 / 内置播放）。";
+            CloudShareMessage.Visibility = Visibility.Visible;
+        }
+        catch (OperationCanceledException)
+        {
+            if (generation != _cloudShareGeneration)
+            {
+                return;
+            }
+
+            CloudShareMessage.Text = "网盘分享搜索已取消。";
+            CloudShareMessage.Visibility = Visibility.Visible;
+        }
+        catch (Exception ex)
+        {
+            if (generation != _cloudShareGeneration)
+            {
+                return;
+            }
+
+            CloudShareMessage.Text = "网盘分享搜索失败：" + ex.Message;
+            CloudShareMessage.Visibility = Visibility.Visible;
+        }
+        finally
+        {
+            if (generation == _cloudShareGeneration)
+            {
+                CloudShareLoading.Visibility = Visibility.Collapsed;
+                SearchCloudSharesButton.IsEnabled = PanSouShareService.AnyShareSearchEnabled(App.Store.State.Settings);
+            }
+        }
+    }
+
+    private async void CloudShareOpen_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: CloudShare share } &&
+            Uri.TryCreate(share.Url, UriKind.Absolute, out var uri))
+        {
+            try
+            {
+                await Windows.System.Launcher.LaunchUriAsync(uri);
+            }
+            catch (Exception ex)
+            {
+                ShowNotice("无法打开分享页：" + ex.Message, InfoBarSeverity.Warning);
+            }
+        }
+    }
+
     internal IReadOnlyList<string> SourceIdsForSmoke => _sources.Select(source => source.Id).ToList();
 
     internal bool SourceLoadingForSmoke => _sourceLoading;
@@ -376,6 +485,13 @@ public sealed partial class DetailPage : Page
 
     internal int SourceCountForSmoke => _sources.Count;
 
+    internal async Task LoadCloudSharesForSmokeAsync() => await LoadCloudSharesAsync();
+
+    internal int CloudShareCountForSmoke => (CloudShareRepeater.ItemsSource as IEnumerable<CloudShare>)?.Count() ?? 0;
+
+    internal IReadOnlyList<string> CloudShareProvidersForSmoke =>
+        (CloudShareRepeater.ItemsSource as IEnumerable<CloudShare>)?.Select(share => share.Provider).Distinct().ToList() ?? [];
+
     internal IReadOnlyList<SourceCandidate> SourcesForSmoke => _sources;
 
     internal string? MediaIdForSmoke => _item?.Id;
@@ -383,6 +499,8 @@ public sealed partial class DetailPage : Page
     internal string? TitleForSmoke => _item?.Title;
 
     internal void ScrollToSourcesForSmoke() => PageScroll.ChangeView(null, 420, null, true);
+
+    internal void ScrollToBottomForSmoke() => PageScroll.ChangeView(null, PageScroll.ScrollableHeight, null, true);
 
     internal void ToggleFavoriteForSmoke() => ToggleFavorite();
 

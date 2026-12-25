@@ -99,6 +99,68 @@
                 </Grid>
             </Border>
         </DataTemplate>
+
+        <DataTemplate x:Key="CloudShareTemplate" x:DataType="models:CloudShare">
+            <Border
+                Background="{StaticResource SurfaceBrush}"
+                BorderBrush="{StaticResource HairlineBrush}"
+                BorderThickness="1"
+                CornerRadius="14"
+                Padding="13,11"
+                Margin="0,0,0,8">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="36" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Border
+                        Width="34"
+                        Height="34"
+                        CornerRadius="9"
+                        Background="{x:Bind ProviderBrush}"
+                        VerticalAlignment="Top">
+                        <TextBlock
+                            Text="{x:Bind ProviderGlyph}"
+                            FontSize="14"
+                            FontWeight="SemiBold"
+                            Foreground="White"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center" />
+                    </Border>
+                    <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                        <TextBlock
+                            Text="{x:Bind DisplayNote}"
+                            FontSize="13.5"
+                            FontWeight="SemiBold"
+                            Foreground="{StaticResource TextPrimaryBrush}"
+                            TextTrimming="CharacterEllipsis"
+                            MaxLines="1" />
+                        <TextBlock
+                            Text="{x:Bind MetaLine}"
+                            FontSize="11.5"
+                            Foreground="{StaticResource TextTertiaryBrush}"
+                            TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <Button
+                        Grid.Column="2"
+                        Style="{StaticResource SecondaryButtonStyle}"
+                        Padding="12,7,12,7"
+                        VerticalAlignment="Center"
+                        Click="CloudShareOpen_Click"
+                        Tag="{x:Bind}"
+                        AutomationProperties.Name="打开分享页">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <FontIcon
+                                FontFamily="Segoe MDL2 Assets"
+                                Glyph="&#xE774;"
+                                FontSize="12" />
+                            <TextBlock Text="打开分享页" FontSize="12.5" FontWeight="SemiBold" />
+                        </StackPanel>
+                    </Button>
+                </Grid>
+            </Border>
+        </DataTemplate>
     </Page.Resources>
 
     <Grid>
@@ -416,7 +478,7 @@
                                 VerticalAlignment="Top"
                                 Margin="0,1,0,0" />
                             <TextBlock
-                                Text="免费磁力：以上候选来自 Torrentio 与 Knaben 的公开索引，选择后会通过 P2P 边下边播（MonoTorrent + mpv）。做种数与文件信息来自索引，可能随时间变化。请只访问你有权使用的内容；网盘片源与字幕对齐尚未接入。"
+                                Text="免费磁力：以上候选来自 Torrentio 与 Knaben 的公开索引，选择后会通过 P2P 边下边播（MonoTorrent + mpv）。做种数与文件信息来自索引，可能随时间变化。请只访问你有权使用的内容；网盘分享可在下方单独搜索（仅链接），账号转存 / 内置播放与自动字幕对齐尚未接入。"
                                 FontSize="12.5"
                                 Foreground="{StaticResource TextSecondaryBrush}"
                                 TextWrapping="Wrap"
@@ -424,6 +486,66 @@
                                 MaxWidth="720" />
                         </StackPanel>
                     </Border>
+
+                    <Border Height="1" Background="{StaticResource HairlineBrush}" Margin="0,10,0,0" />
+
+                    <Grid>
+                        <StackPanel Spacing="3">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBlock
+                                    Text="网盘分享"
+                                    FontSize="21"
+                                    FontWeight="SemiBold"
+                                    Foreground="{StaticResource TextPrimaryBrush}" />
+                                <Border Style="{StaticResource TagBorderStyle}" VerticalAlignment="Center">
+                                    <TextBlock Text="PanSou 公开索引" Style="{StaticResource TagTextStyle}" />
+                                </Border>
+                            </StackPanel>
+                            <TextBlock
+                                x:Name="CloudShareSubtitle"
+                                Text="搜索阿里云盘 / 夸克网盘 / 百度网盘的公开分享链接；点「打开分享页」在浏览器中查看。"
+                                Style="{StaticResource CaptionStyle}" />
+                        </StackPanel>
+                        <Button
+                            x:Name="SearchCloudSharesButton"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Click="SearchCloudShares_Click">
+                            <StackPanel Orientation="Horizontal" Spacing="7">
+                                <FontIcon
+                                    FontFamily="Segoe MDL2 Assets"
+                                    Glyph="&#xE721;"
+                                    FontSize="12" />
+                                <TextBlock Text="搜索网盘分享" FontSize="13.5" FontWeight="SemiBold" />
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+
+                    <StackPanel x:Name="CloudShareLoading" Visibility="Collapsed" Orientation="Horizontal" Spacing="9">
+                        <ProgressRing
+                            IsActive="True"
+                            Width="18"
+                            Height="18"
+                            Foreground="{StaticResource AccentBrush}" />
+                        <TextBlock
+                            x:Name="CloudShareStatusText"
+                            Text="正在搜索网盘分享，首次可能需要十余秒…"
+                            FontSize="12.5"
+                            Foreground="{StaticResource TextSecondaryBrush}"
+                            VerticalAlignment="Center" />
+                    </StackPanel>
+
+                    <TextBlock
+                        x:Name="CloudShareMessage"
+                        Visibility="Collapsed"
+                        FontSize="12.5"
+                        Foreground="{StaticResource TextSecondaryBrush}"
+                        TextWrapping="Wrap" />
+
+                    <ItemsRepeater
+                        x:Name="CloudShareRepeater"
+                        ItemTemplate="{StaticResource CloudShareTemplate}" />
                 </StackPanel>
 
                 <Border Height="20" />

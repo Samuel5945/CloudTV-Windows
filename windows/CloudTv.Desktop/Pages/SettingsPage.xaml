@@ -12,7 +12,7 @@
                 <StackPanel Spacing="5">
                     <TextBlock Text="设置" Style="{StaticResource PageTitleStyle}" />
                     <TextBlock
-                        Text="播放、网盘连接与关于 CloudTV for Windows 0.3。"
+                        Text="播放、网盘连接与关于 CloudTV for Windows 0.4。"
                         Style="{StaticResource CaptionStyle}"
                         FontSize="13.5" />
                 </StackPanel>
@@ -222,12 +222,90 @@
                                 Toggled="Setting_Toggled" />
                         </Grid>
 
+                        <Border Height="1" Background="{StaticResource HairlineBrush}" />
+
+                        <StackPanel Spacing="2">
+                            <TextBlock
+                                Text="网盘分享搜索 · PanSou"
+                                FontSize="14"
+                                FontWeight="SemiBold"
+                                Foreground="{StaticResource TextPrimaryBrush}" />
+                            <TextBlock
+                                Text="只搜索公开分享链接并交给浏览器打开；账号登录、转存与内置播放尚未接入。"
+                                FontSize="12"
+                                Foreground="{StaticResource TextTertiaryBrush}"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+
+                        <Grid ColumnSpacing="16">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock
+                                Text="阿里云盘分享"
+                                FontSize="13.5"
+                                Foreground="{StaticResource TextPrimaryBrush}"
+                                VerticalAlignment="Center" />
+                            <ToggleSwitch
+                                x:Name="AliyunShareSwitch"
+                                Grid.Column="1"
+                                Tag="aliyunshare"
+                                OnContent=""
+                                OffContent=""
+                                MinWidth="0"
+                                VerticalAlignment="Center"
+                                Toggled="Setting_Toggled" />
+                        </Grid>
+
+                        <Grid ColumnSpacing="16">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock
+                                Text="夸克网盘分享"
+                                FontSize="13.5"
+                                Foreground="{StaticResource TextPrimaryBrush}"
+                                VerticalAlignment="Center" />
+                            <ToggleSwitch
+                                x:Name="QuarkShareSwitch"
+                                Grid.Column="1"
+                                Tag="quarkshare"
+                                OnContent=""
+                                OffContent=""
+                                MinWidth="0"
+                                VerticalAlignment="Center"
+                                Toggled="Setting_Toggled" />
+                        </Grid>
+
+                        <Grid ColumnSpacing="16">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock
+                                Text="百度网盘分享"
+                                FontSize="13.5"
+                                Foreground="{StaticResource TextPrimaryBrush}"
+                                VerticalAlignment="Center" />
+                            <ToggleSwitch
+                                x:Name="BaiduShareSwitch"
+                                Grid.Column="1"
+                                Tag="baidushare"
+                                OnContent=""
+                                OffContent=""
+                                MinWidth="0"
+                                VerticalAlignment="Center"
+                                Toggled="Setting_Toggled" />
+                        </Grid>
+
                         <Border
                             Background="#FF101C2E"
                             CornerRadius="10"
                             Padding="12,9">
                             <TextBlock
-                                Text="阿里云盘、夸克网盘、百度网盘的搜索尚未接入，本版不会查询它们。来源管理已覆盖当前可用的 Torrentio 与 Knaben。"
+                                Text="阿里云盘、夸克网盘、百度网盘的公开分享搜索由 PanSou 提供并可独立关闭；账号登录、转存、内置播放尚未接入。"
                                 FontSize="12"
                                 Foreground="{StaticResource TextTertiaryBrush}"
                                 TextWrapping="Wrap"
@@ -446,7 +524,7 @@
                             Margin="0,2,0,0" />
                         <StackPanel Grid.Column="1" Spacing="4" Margin="0,2,0,0">
                             <TextBlock
-                                Text="CloudTV for Windows · 0.3.0"
+                                Text="CloudTV for Windows · 0.4.0"
                                 FontSize="15"
                                 FontWeight="SemiBold"
                                 Foreground="{StaticResource TextPrimaryBrush}" />

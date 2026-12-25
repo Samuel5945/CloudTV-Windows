@@ -7,6 +7,9 @@ public sealed class AppSettings
     public bool AutoPlay { get; set; } = true;
     public bool EnableTorrentio { get; set; } = true;
     public bool EnableKnaben { get; set; } = true;
+    public bool SearchAliyunShares { get; set; } = true;
+    public bool SearchQuarkShares { get; set; } = true;
+    public bool SearchBaiduShares { get; set; } = true;
 }
 
 public sealed class HistoryRecord

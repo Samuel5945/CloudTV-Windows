@@ -166,6 +166,20 @@ public static class SmokeRunner
             detail.SortBySeedersForSmoke();
             await Task.Delay(300);
 
+            await detail.LoadCloudSharesForSmokeAsync();
+            var cloudShareCount = detail.CloudShareCountForSmoke;
+            var cloudShareProviders = detail.CloudShareProvidersForSmoke;
+            checks.Add(new Check(
+                "PanSou 网盘分享搜索返回公开分享链接",
+                cloudShareCount > 0 &&
+                cloudShareProviders.All(provider => provider is "aliyun" or "quark" or "baidu"),
+                $"count={cloudShareCount}, providers=[{string.Join(",", cloudShareProviders)}]"));
+            detail.ScrollToBottomForSmoke();
+            await Task.Delay(600);
+            detail.ScrollToBottomForSmoke();
+            await Task.Delay(500);
+            await ShotAsync(window, outputDirectory, "14b-cloud-shares.png", screenshots);
+
             // -------------------------------------------------- real series
             window.Navigate("detail", "severance");
             var series = await WaitForDetailAsync(window, 45000, "《人生切割术》S01E01 片源");
@@ -315,8 +329,10 @@ public static class SmokeRunner
                 await ShotAsync(window, outputDirectory, "20-settings-more.png", screenshots);
 
                 settings.ToggleKnabenForSmoke();
+                settings.ToggleQuarkShareForSmoke();
                 await Task.Delay(300);
                 var knabenOff = !settings.KnabenEnabledForSmoke;
+                var quarkShareOff = !settings.QuarkShareEnabledForSmoke;
                 window.Navigate("detail", "interstellar");
                 var noKnabenDetail = await WaitForDetailAsync(window, 45000, "关闭 Knaben 后的《星际穿越》片源");
                 var origins = noKnabenDetail.SourcesForSmoke.Select(source => source.Origin).ToList();
@@ -325,7 +341,21 @@ public static class SmokeRunner
                     knabenOff && noKnabenDetail.SourceCountForSmoke > 0 &&
                     origins.All(origin => !origin.Contains("Knaben", StringComparison.OrdinalIgnoreCase)),
                     $"sources={noKnabenDetail.SourceCountForSmoke}, origins=[{string.Join(",", origins.Distinct())}]"));
+
+                var oppenheimer = App.Catalog.Find("oppenheimer");
+                if (oppenheimer is not null)
+                {
+                    var filteredShares = await PanSouShareService.SearchAsync(
+                        oppenheimer, App.Store.State.Settings, App.StorageRoot);
+                    checks.Add(new Check(
+                        "关闭夸克网盘分享后不再返回夸克链接",
+                        quarkShareOff && filteredShares.Count > 0 &&
+                        filteredShares.All(share => share.Provider != "quark"),
+                        $"count={filteredShares.Count}, providers=[{string.Join(",", filteredShares.Select(share => share.Provider).Distinct())}]"));
+                }
+
                 App.Store.State.Settings.EnableKnaben = true;
+                App.Store.State.Settings.SearchQuarkShares = true;
                 App.Store.Save();
             }
 
@@ -346,7 +376,7 @@ public static class SmokeRunner
 
         var report = new
         {
-            app = "CloudTV for Windows 0.3.0",
+            app = "CloudTV for Windows 0.4.0",
             startedAt = startedAt.ToString("O"),
             completedAt = DateTimeOffset.Now.ToString("O"),
             catalog = new

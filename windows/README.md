@@ -1,22 +1,23 @@
-# CloudTV for Windows · 0.3.0
+# CloudTV for Windows · 0.4.0
 
-真正可用的 Windows 客户端。`0.1.0` 的演示片源已经换成 **真实的 TMDB 中文元数据搜索、真实的免费磁力搜索、真实的 P2P 边下边播和嵌入的 mpv 播放内核**；`0.3.0` 又加了片源来源管理和字幕 / 音轨控制。
+真正可用的 Windows 客户端。`0.1.0` 的演示片源已经换成 **真实的 TMDB 中文元数据搜索、真实的免费磁力搜索、真实的 P2P 边下边播和嵌入的 mpv 播放内核**；`0.3.0` 加了片源来源管理和字幕 / 音轨控制；`0.4.0` 加了 PanSou 公开网盘分享搜索（阿里云盘 / 夸克网盘 / 百度网盘）和每个网盘的独立开关。
 
-![CloudTV for Windows 0.3.0 预览](artifacts/preview.jpg)
+![CloudTV for Windows 0.4.0 预览](artifacts/preview.jpg)
 
-## 0.3.0 已经可用
+## 0.4.0 已经可用
 
 - **真实元数据**：在线搜索使用 TMDB 中文 addon（`tmdb.elfhosted.com/zh`），详情用 Cinemeta 补英文原名与演职员；点开在线结果会加载中文海报、简介、评分和类型。在线看过的条目会缓存到本机，收藏 / 历史离线也能解析。
 - **真实片源**：每部影片 / 每集同时查询 **Torrentio** 与 **Knaben** 两个公开索引，按片名 / 年份 / `SxxExx` 过滤、按 info hash 去重，解析分辨率、HDR/DV、REMUX、编码、音轨等标签，显示真实大小与做种数。默认「做种数优先」，也可切「画质优先」；每次最多展示 24 条候选。
-- **来源管理**：设置 →「片源搜索来源」可以独立关闭 Torrentio / Knaben；关闭后详情页查源不会再请求对应索引，结果只剩另一个来源。当前可用的来源就是这两个；阿里云盘 / 夸克网盘 / 百度网盘尚未接入，也没有假装成可搜索来源。
+- **来源管理**：设置 →「片源搜索来源」可以独立关闭 Torrentio / Knaben；关闭后详情页查源不会再请求对应索引，结果只剩另一个来源。阿里云盘 / 夸克网盘 / 百度网盘的公开分享在「网盘分享」区单独搜索，不会被当成可直接播放的磁力来源。
+- **网盘分享搜索（PanSou）**：详情页底部「搜索网盘分享」调用内置的 PanSou Windows sidecar（与 Android 版固定同一上游 revision + 补丁）。它查询阿里云盘 / 夸克网盘 / 百度网盘的公开分享链接，显示分享标题、提取码、来源，并可用「打开分享页」交给系统浏览器。三个网盘各有独立开关，关闭后对应类型的链接不会返回。**仅做分享发现**：账号登录、转存和内置播放还没接。
 - **真实播放**：MonoTorrent 取得磁力元数据、只对选中的视频文件设高优先级、按需下载；应用内置的 `RangeHttpServer` 在 `127.0.0.1` 上提供带随机令牌的 HTTP Range 流，**mpv 通过 `--wid` 嵌在播放页的视频区域**里。不是预告片，也不是模拟进度。
 - **播放界面**：播放 / 暂停、可拖动的进度条、时间显示、结束重播；加载阶段会显示「获取种子元数据 → 选择视频文件 → 启动播放器 → 缓冲画面」以及连接数、下载速度、缓存进度。失败时有「重试」和「换一个片源」。
 - **字幕 / 音轨**：播放页右上角「字幕 / 音轨」可以选择内封字幕轨道或关闭字幕，可以切换音轨；可以加载外挂 `.srt / .ass / .ssa / .vtt`，用「提前 / 延后 0.1 秒」调整 `sub-delay` 并归零；如果 mpv 没有默认选中字幕且有中文轨道，会尝试自动选中。
 - **剧集**：详情页选季 / 选集后重新查源（本地片单的剧集有准确季数，在线剧集默认 1–10 季 × 1–30 集）。Torrentio 的季包也能在获取元数据后按 `SxxExx` 找到对应视频文件。
-- **设置**：自动播放、硬件解码（`mpv --hwdec=auto-safe` / `--hwdec=no`，下一部片源生效）、片源搜索来源开关会真实生效；自动字幕对齐仍是偏好占位。网盘连接页面列出阿里云盘 / 夸克网盘 / 百度网盘，并明确标注「未接入」。
+- **设置**：自动播放、硬件解码（`mpv --hwdec=auto-safe` / `--hwdec=no`，下一部片源生效）、Torrentio / Knaben / 阿里云盘分享 / 夸克网盘分享 / 百度网盘分享开关会真实生效；自动字幕对齐仍是偏好占位。网盘连接页面列出阿里云盘 / 夸克网盘 / 百度网盘，并明确标注「未接入」。
 - **收藏 / 历史**：本地持久化。历史记录保存片源标签、大小、季集；「再次选源」回到详情页重新走真实搜索。
 
-仍**没有**接入的部分：阿里云盘 / 夸克网盘 / 百度网盘的登录、搜索、转存与本机媒体中转；在线字幕搜索与自动字幕对齐；安装器和代码签名。请继续看「边界」。
+仍**没有**接入的部分：阿里云盘 / 夸克网盘 / 百度网盘的账号登录、转存与内置播放；在线字幕搜索与自动字幕对齐；安装器和代码签名。请继续看「边界」。
 
 ## 运行
 
@@ -45,11 +46,11 @@ pwsh .\build.ps1
 pwsh .\tools\run-smoke.ps1
 ```
 
-它会用 `--smoke` 启动应用（独立 profile，不碰正常数据），真实走一遍：在线搜索「教父」→ 打开在线详情 → 查《星际穿越》片源 → 收藏 → 查剧集 S01E01 片源 → 搜索开放影片 **Sintel** 并通过 Torrentio / Knaben 的真实免费磁力源用 mpv 播放 → 加载外挂字幕并调延迟 → 关闭 Knaben 后再查《星际穿越》只剩 Torrentio → 收藏 / 历史 / 设置。
+它会用 `--smoke` 启动应用（独立 profile，不碰正常数据），真实走一遍：在线搜索「教父」→ 打开在线详情 → 查《星际穿越》片源 → 搜索真实网盘分享（PanSou）→ 收藏 → 查剧集 S01E01 片源 → 搜索开放影片 **Sintel** 并通过 Torrentio / Knaben 的真实免费磁力源用 mpv 播放 → 加载外挂字幕并调延迟 → 关闭 Knaben 后再查《星际穿越》只剩 Torrentio，关闭夸克分享后不返回夸克链接 → 收藏 / 历史 / 设置。
 
 - 需要网络与 P2P；会真实连接 BitTorrent 节点（测试片源是 CC-BY 的 Sintel，约 557 MB，验证只下载开头少量分片）。如不准备使用 P2P，请不要运行这一步。
 - 单次约 1–4 分钟（取决于节点发现速度）。某个候选在 60 秒内没取到种子元数据时，脚本会自动换下一个候选，最多 3 个。
-- 成功标准：22 项检查全部通过。产物在 `artifacts\screenshots`：21 张界面截图、`smoke-report.json`，以及 `16-player-live.png`（真实窗口抓屏，能看到 mpv 正在播放的画面与测试字幕）。
+- 成功标准：24 项检查全部通过。产物在 `artifacts\screenshots`：22 张界面截图、`smoke-report.json`，以及 `16-player-live.png`（真实窗口抓屏，能看到 mpv 正在播放的画面与测试字幕）。
 - 上一次验证结果见 [smoke-report.json](artifacts/screenshots/smoke-report.json)；截图的说明见下面「截图」。
 
 另有独立的 torrent 流探测工具：`windows\tools\TorrentProbe`（`dotnet run --project tools\TorrentProbe -- "<magnet>" <cache> 90`），用于单独验证 MonoTorrent 元数据 + Range 服务器。
@@ -78,12 +79,14 @@ windows/
 │  │  ├─ MpvRuntime.cs           首次播放时解压内置 mpv 运行时
 │  │  ├─ MpvPlaybackSession.cs   子窗口（--wid）+ mpv 进程管理 + 控制
 │  │  ├─ MpvIpcClient.cs         mpv JSON IPC（时间、暂停、seek）
-│  │  ├─ SmokeRunner.cs          22 项真实端到端检查与截图
+│  │  ├─ PanSouShareService.cs   PanSou Windows sidecar：阿里 / 夸克 / 百度公开分享搜索
+│  │  ├─ SmokeRunner.cs          24 项真实端到端检查与截图
 │  │  └─ TorrentDiagnostics.cs   --torrent-test 开发诊断
 │  └─ Assets/
 │     ├─ Data/catalog.json       15 条本地精选（中文标题 / 简介 / 演职员）
 │     ├─ Media/                  海报、背景、Sintel 预告片
-│     └─ mpv/mpv-runtime.zip     mpv.exe + d3dcompiler_43.dll + 许可文件
+│     ├─ mpv/mpv-runtime.zip     mpv.exe + d3dcompiler_43.dll + 许可文件
+│     └─ pansou/                 pansou.exe（Go 1.27.5 win-x64，MIT）+ 许可 / 来源说明
 ├─ tools/                        run-smoke / capture-live-window / TorrentProbe / fetch_media
 ├─ artifacts/                    preview.jpg、screenshots/
 ├─ build.ps1
@@ -115,17 +118,18 @@ windows/
 
 ## 验证结果
 
-最近一次 `run-smoke.ps1`（2026-12-26，Windows 10 22H2 x64 / 19045 / 200% DPI）**22/22 项通过**，21 张截图：
+最近一次 `run-smoke.ps1`（2026-12-26，Windows 10 22H2 x64 / 19045 / 200% DPI）**24/24 项通过**，22 张截图：
 
 - 本地「沙丘」搜索；TMDB 中文在线搜索「沙丘」（19 条在线结果）、「教父」（找到 `tt0068646`）；本地科幻筛选 7 部；空结果状态。
 - 在线「教父」详情（中文标题、简介、海报）；真实磁力搜索 24 条候选；《星际穿越》真实磁力 24 条候选；默认按做种数排序；切到画质优先后 `topScore=84`；收藏持久化。
 - 剧集 S01E01 真实片源 24 条候选。
-- 在线搜索到开放影片 Sintel（`tt1727587`）；真实免费磁力搜索 24 条；通过 **mpv 显示首帧**（本次自动换到第 2 个候选后成功；前几次运行曾在第 1 或第 3 个候选成功，说明换源重试路径可用）；mpv 报告有效时长 888.0 秒；播放位置前进到 8.8 秒；历史写入 1 条（`720P H.264 · 137 MB`，来源 Torrentio）；设置开关写入偏好。
-- 字幕测试：这次选中的 Sintel 片源加载了外挂字幕并成功选中，可读取 1 条音轨；`+0.3 秒` 的 `sub-delay` 写入并回读成功（上一次 1080P 片源还列出了 12 条字幕轨道）。真实播放窗口截屏里能看到雪地画面底部显示测试字幕「CloudTV · 外挂字幕已加载」。
+- 在线搜索到开放影片 Sintel（`tt1727587`）；真实免费磁力搜索 24 条；通过 **mpv 显示首帧**（本次首个候选即成功；前几次运行曾在第 1–3 个候选之间自动重试成功，换源路径可用）；mpv 报告有效时长 889.1 秒；播放位置前进到 8.4 秒；历史写入 1 条（`1080P · 557 MB`，来源 Knaben）；设置开关写入偏好。
+- 字幕测试：这次选中的 1080P Sintel 片源列出了 12 条字幕轨道，加载外挂字幕并成功选中，可读取 1 条音轨；`+0.3 秒` 的 `sub-delay` 写入并回读成功。真实播放窗口截屏里能看到雪地画面底部显示测试字幕「CloudTV · 外挂字幕已加载」。
 - 来源管理：通过设置开关关闭 Knaben 后重新查《星际穿越》，24 条候选全部来自 Torrentio（`origins=[Torrentio]`），没有 Knaben 请求结果。
+- 网盘分享：PanSou 搜索《星际穿越》返回 5 条夸克网盘分享链接；关闭「夸克网盘分享」后搜索《奥本海默》只返回 1 条阿里云盘链接、没有夸克链接（`providers=[aliyun]`）。这只验证了公开分享发现与开关过滤，不代表能在内置播放器里播放这些分享。
 - 完整数据（包括实际哈希、文件、检查明细）以 [smoke-report.json](artifacts/screenshots/smoke-report.json) 为准。
 
-最终 `windows/dist/CloudTV-win-x64.zip` 解压后也独立跑了同一套冒烟：**22/22 通过**（Sintel 换到第 2 个候选后成功，播放位置到 8.7 秒，字幕与来源管理检查也通过）。
+最终 `windows/dist/CloudTV-win-x64.zip` 解压后也独立跑了同一套冒烟：**24/24 通过**（Sintel 首个候选成功，播放位置到 8.3 秒；网盘分享与夸克分享开关检查也通过）。
 
 ### 截图
 
@@ -135,14 +139,15 @@ windows/
 
 ## 边界与注意事项
 
-| 模块 | 0.3.0 状态 |
+| 模块 | 0.4.0 状态 |
 | --- | --- |
 | 发现 / 搜索 / 详情 / 选源 / 播放 / 收藏 / 历史 / 设置 | 已实现（真实链路） |
 | TMDB 中文搜索、在线详情 | 已接（第三方公开 addon） |
 | 免费磁力搜索 | 已接：Torrentio + Knaben 公开索引 |
 | 播放 | 已接：MonoTorrent 3.0.2 + mpv（嵌入式，`--wid`） |
 | 搜索来源管理 | Torrentio / Knaben 可独立开关；关闭即停止查询 |
-| 网盘（阿里云盘 / 夸克 / 百度）授权、搜索、转存、本机中转 | **未接入**（设置里只有未连接占位） |
+| 网盘公开分享搜索（阿里 / 夸克 / 百度） | PanSou 已接：标题、提取码、来源、「打开分享页」；三个网盘可独立开关 |
+| 网盘账号登录、转存、内置播放与本机中转 | **未接入**（设置里只有未连接占位） |
 | 字幕 / 音轨选择、外挂字幕、字幕延迟 | 已接（mpv track-list / sid / aid / sub-add / sub-delay） |
 | 在线字幕搜索、自动字幕对齐 | **未接入**（设置里的「自动匹配字幕」仍只是偏好） |
 | 云同步、多用户、远程控制 | 未做 |
@@ -156,7 +161,7 @@ windows/
 - 下载缓存不会自动清理；在 `%LOCALAPPDATA%\CloudTV\torrents`（或回退的 `profile\torrents`）下，自己删掉对应目录即可；`online-cache.json` / `state.json` 也可以直接删掉重置。
 - 目前只验证 x64 Windows 10 22H2。没有在 Windows 11、ARM64、HDR 显示链路上验证。
 
-下一步优先级：阿里云盘 / 夸克网盘 / 百度网盘的授权、搜索与本机中转 → 在线字幕搜索与自动对齐 → 缓存清理与下载管理 → 签名安装包和更新。
+下一步优先级：阿里云盘 / 夸克网盘 / 百度网盘的账号登录、分享文件解析、转存与本机中转播放 → 在线字幕搜索与自动对齐 → 缓存清理与下载管理 → 签名安装包和更新。
 
 ## 开发小工具
 
@@ -170,5 +175,6 @@ windows/
 - 本地 15 条精选的元数据与图片来自 Cinemeta / Metahub；图片版权归原权利人，仅用于演示，不在代码许可范围内。在线条目的标题、简介、海报来自 TMDB 中文 addon。
 - 本地预览用 Sintel 预告片与端到端验证用的 Sintel 正片 torrent 均为 Blender Foundation 的 *Sintel*，**CC BY 3.0**（<https://durian.blender.org/> · <https://creativecommons.org/licenses/by/3.0/>）。
 - **MonoTorrent 3.0.2**（MIT）—— torrent 元数据与流式下载引擎。
+- **PanSou**（MIT，`fish2018/pansou` @ `221665f`）—— 网盘公开分享索引；`Assets/pansou/` 内含项目补丁后的 Windows CLI 与许可证。它只返回公开分享链接；实际的网盘下载 / 转存仍需你自己在对应网盘完成。
 - **mpv** Windows x86_64 build `20261210-git-afd386480c`（<https://github.com/shinchiro/mpv-winbuild-cmake>），GPLv2+；`mpv-runtime.zip` 内含 `LICENSE-mpv.txt` / `LICENSE-mpv-GPL.txt`，其中 `d3dcompiler_43.dll` 来自同一 mpv 归档。
 - 应用图标来自仓库现有的 Android 启动图标；wordmark 来自仓库的 `web/wordmark.png`；代码沿用仓库的 GPL-3.0 许可。

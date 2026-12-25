@@ -23,6 +23,9 @@ public sealed partial class SettingsPage : Page
         AutoPlaySwitch.IsOn = settings.AutoPlay;
         TorrentioSwitch.IsOn = settings.EnableTorrentio;
         KnabenSwitch.IsOn = settings.EnableKnaben;
+        AliyunShareSwitch.IsOn = settings.SearchAliyunShares;
+        QuarkShareSwitch.IsOn = settings.SearchQuarkShares;
+        BaiduShareSwitch.IsOn = settings.SearchBaiduShares;
         _loading = false;
         SavedText.Text = "偏好会自动保存在本机。";
     }
@@ -52,6 +55,15 @@ public sealed partial class SettingsPage : Page
             case "knaben":
                 settings.EnableKnaben = toggle.IsOn;
                 break;
+            case "aliyunshare":
+                settings.SearchAliyunShares = toggle.IsOn;
+                break;
+            case "quarkshare":
+                settings.SearchQuarkShares = toggle.IsOn;
+                break;
+            case "baidushare":
+                settings.SearchBaiduShares = toggle.IsOn;
+                break;
         }
 
         App.Store.Save();
@@ -70,4 +82,8 @@ public sealed partial class SettingsPage : Page
     internal void ToggleKnabenForSmoke() => KnabenSwitch.IsOn = !KnabenSwitch.IsOn;
 
     internal bool KnabenEnabledForSmoke => App.Store.State.Settings.EnableKnaben;
+
+    internal void ToggleQuarkShareForSmoke() => QuarkShareSwitch.IsOn = !QuarkShareSwitch.IsOn;
+
+    internal bool QuarkShareEnabledForSmoke => App.Store.State.Settings.SearchQuarkShares;
 }
