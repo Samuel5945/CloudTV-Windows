@@ -146,7 +146,7 @@ windows/
 - 账号已有转存时复用；成功取得下载地址，并确认 CDN Range 返回 HTTP 206（文件头 `1A45DFA3`，MKV）。
 - 经本机 `RangeHttpServer` 启动 mpv 后，`IsPlayingForSmoke=true`，mpv 报告时长 10144.2 秒；3.5 秒后位置从 0.0 前进到 1.1 秒。截图：`artifacts/quark-play-verify.png`。转存测试文件在账号的 `TVCloud/23a0174e7eb9/` 里（可手动删除）。
 
-登录窗口实测：`CloudTv.exe --cloud-login quark` 和 `--cloud-login baidu` 都能打开真实的 WebView2 窗口并加载对应网页——夸克页面直接显示二维码，百度页面显示「去登录」按钮；窗口截图在 `artifacts/login-quark.png` 与 `artifacts/login-baidu.png`。受限进程读不到 `%LOCALAPPDATA%\CloudTV` 时，会先做真实写入探测，退回 exe 旁的 `profile`，WebView2 数据目录也单独回退；这修复了「登录窗白屏、WebView2 目录 Access denied」的问题。**已用真实夸克账号扫码并保存会话**；用保存的 cookie 手动调账号 API，已成功读取网盘根目录，并把《星际穿越》分享中的 70.2 GB 视频转存到 `TVCloud/23a0174e7eb9/`，取得支持 Range 的下载地址（HTTP 206，MKV 文件头）。这些账号 API 还只是手工验证，下一轮接入界面。百度真实扫码暂未测试。
+登录窗口实测：`CloudTv.exe --cloud-login quark` 和 `--cloud-login baidu` 都能打开真实的 WebView2 窗口并加载对应网页——夸克页面直接显示二维码，百度页面打开 `pan.baidu.com/disk/main` 并在登录后进入网盘页；窗口截图在 `artifacts/login-quark.png` 与 `artifacts/login-baidu.png`。受限进程读不到 `%LOCALAPPDATA%\CloudTV` 时，会先做真实写入探测，退回 exe 旁的 `profile`，WebView2 数据目录也单独回退；这修复了「登录窗白屏、WebView2 目录 Access denied」的问题。**已用真实夸克账号和百度账号扫码**。夸克会话已接到界面并完成转存播放（见上）。百度第一次保存过早（BDUSS 出现在 passport 登录页时还没完成登录），改为等 `pan.baidu.com/disk/main` 页面出现后再保存；重新打开后进入网盘页并自动保存了带 `STOKEN` 的完整会话。保存的百度 cookie 已验证：`gettemplatevariable` 返回 `errno=0` 和 bdstoken，`xpan/file?method=list` 返回 `errno=0`（根目录 10 项）。
 
 ### 截图
 
@@ -165,7 +165,7 @@ windows/
 | 搜索来源管理 | Torrentio / Knaben 可独立开关；关闭即停止查询 |
 | 网盘公开分享搜索（阿里 / 夸克 / 百度） | PanSou 已接：标题、提取码、来源、「打开分享页」；三个网盘可独立开关 |
 | 网盘分享文件匿名解析 | 夸克 / 阿里已接：点「查看文件」得到真实视频文件名、目录、大小；百度未接 |
-| 夸克 / 百度网盘登录会话 | WebView2 扫码登录窗口已接；自动检测登录、保存 cookie、可重新登录 / 断开；真实夸克账号已扫码验证 |
+| 夸克 / 百度网盘登录会话 | WebView2 扫码登录窗口已接；自动检测登录、保存 cookie、可重新登录 / 断开；真实夸克与百度账号均已扫码验证（百度已能读取账号根目录） |
 | 阿里云盘登录 | **未接入**（按当前约定先跳过） |
 | 夸克登录后的转存、内置播放与本机中转 | 已接：TVCloud/&lt;shareId&gt; 转存 → 账号下载地址 → HttpRangeStream → RangeHttpServer → mpv；真实账号已验证 |
 | 阿里 / 百度登录后的转存、内置播放与中转 | **未接入** |
