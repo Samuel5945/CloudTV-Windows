@@ -540,7 +540,7 @@
                                 VerticalAlignment="Top"
                                 Margin="0,1,0,0" />
                             <TextBlock
-                                Text="免费磁力：以上候选来自 Torrentio 与 Knaben 的公开索引，选择后会通过 P2P 边下边播（MonoTorrent + mpv）。做种数与文件信息来自索引，可能随时间变化。请只访问你有权使用的内容；网盘分享可在下方单独搜索（仅链接），账号转存 / 内置播放与自动字幕对齐尚未接入。"
+                                Text="免费磁力：以上候选来自 Torrentio 与 Knaben 的公开索引，选择后会通过 P2P 边下边播（MonoTorrent + mpv）。做种数与文件信息来自索引，可能随时间变化。请只访问你有权使用的内容；网盘分享可在下方单独搜索，夸克 / 百度可登录后转存并播放。"
                                 FontSize="12.5"
                                 Foreground="{StaticResource TextSecondaryBrush}"
                                 TextWrapping="Wrap"

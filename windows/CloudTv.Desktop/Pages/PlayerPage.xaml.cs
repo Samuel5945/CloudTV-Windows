@@ -32,6 +32,7 @@ public sealed partial class PlayerPage : Page
     private string? _lastError;
     private bool _settingTrackCombos;
     private bool _autoSubtitleTried;
+    private bool _autoSubtitleLoaded;
     private double _subtitleDelay;
     private IReadOnlyList<OnlineSubtitle> _onlineSubtitles = [];
 
@@ -90,6 +91,7 @@ public sealed partial class PlayerPage : Page
         await StopCurrentAsync();
         _hasFirstFrame = false;
         _autoSubtitleTried = false;
+        _autoSubtitleLoaded = false;
         _subtitleDelay = 0;
 
         _updatingSlider = true;
@@ -762,6 +764,33 @@ public sealed partial class PlayerPage : Page
             if (chinese is not null)
             {
                 await mpv.SelectTrackAsync("sub", chinese.Id);
+                return;
+            }
+
+            if (!App.Store.State.Settings.AutoAlignSubtitles ||
+                _request?.Media is not { } media ||
+                string.IsNullOrWhiteSpace(media.ImdbId))
+            {
+                return;
+            }
+
+            var subtitles = await OnlineSubtitleService.SearchAsync(
+                media, _request.Season, _request.Episode);
+            var best = subtitles.FirstOrDefault(subtitle => subtitle.LanguageLabel == "中文") ??
+                       subtitles.FirstOrDefault();
+            if (best is null)
+            {
+                return;
+            }
+
+            var path = await OnlineSubtitleService.DownloadAsync(best, App.StorageRoot);
+            if (await mpv.AddSubtitleAsync(path, "自动匹配字幕", best.Language))
+            {
+                _autoSubtitleLoaded = true;
+                OnlineSubtitleStatusText.Text = "已自动加载字幕：" + best.DisplayText;
+                OnlineSubtitleStatusText.Visibility = Visibility.Visible;
+                await RefreshTracksAsync();
+                App.Log("Auto subtitle loaded " + best.FileName);
             }
         }
         catch
@@ -1087,6 +1116,8 @@ public sealed partial class PlayerPage : Page
         _onlineSubtitles = subtitles;
         return (subtitles.Count, subtitles.Count(subtitle => subtitle.LanguageLabel == "中文"));
     }
+
+    internal bool AutoSubtitleLoadedForSmoke => _autoSubtitleLoaded;
 
     internal async Task<bool> ApplyFirstOnlineSubtitleForSmokeAsync()
     {

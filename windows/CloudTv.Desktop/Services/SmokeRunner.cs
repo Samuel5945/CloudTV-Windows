@@ -269,6 +269,22 @@ public static class SmokeRunner
 
                     if (player?.IsPlayingForSmoke == true)
                     {
+                        var autoSubtitleLoaded = false;
+                        for (var attempt = 0; attempt < 60; attempt++)
+                        {
+                            if (player.AutoSubtitleLoadedForSmoke)
+                            {
+                                autoSubtitleLoaded = true;
+                                break;
+                            }
+
+                            await Task.Delay(500);
+                        }
+
+                        checks.Add(new Check(
+                            "自动匹配中文字幕已加载",
+                            autoSubtitleLoaded,
+                            $"autoLoaded={autoSubtitleLoaded}"));
                         var subtitlePath = Path.Combine(outputDirectory, "sintel-smoke.srt");
                         await File.WriteAllTextAsync(
                             subtitlePath,

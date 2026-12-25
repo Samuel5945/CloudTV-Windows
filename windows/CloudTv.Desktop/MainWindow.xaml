@@ -173,7 +173,7 @@
                             <TextBlock Text="Windows 可用版" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" />
                         </StackPanel>
                         <TextBlock
-                            Text="真实片单搜索 · 免费磁力选源 · mpv 边下边播。网盘与字幕对齐尚未接入。"
+                        Text="真实片单搜索 · 免费磁力选源 · mpv 边下边播。夸克 / 百度网盘转存与播放已接入。"
                             FontSize="11.5"
                             Foreground="{StaticResource TextTertiaryBrush}"
                             TextWrapping="Wrap"

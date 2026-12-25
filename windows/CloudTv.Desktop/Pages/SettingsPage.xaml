@@ -87,7 +87,7 @@
                                     FontWeight="SemiBold"
                                     Foreground="{StaticResource TextPrimaryBrush}" />
                                 <TextBlock
-                                    Text="仅保存偏好；字幕对齐引擎将在后续版本接入。"
+                                    Text="播放时若没有中文字幕，会自动搜索 OpenSubtitles 并加载一条中文字幕。"
                                     FontSize="12"
                                     Foreground="{StaticResource TextTertiaryBrush}" />
                             </StackPanel>
@@ -509,7 +509,7 @@
                                 FontSize="12"
                                 Foreground="{StaticResource TextTertiaryBrush}" />
                             <TextBlock
-                                Text="真实 TMDB 中文搜索、真实免费磁力片源与 mpv 边下边播已经打通；网盘授权 / 转存、本机中转与字幕对齐尚未接入。"
+                                Text="真实 TMDB 中文搜索、免费磁力片源与 mpv 边下边播已打通；夸克 / 百度登录、转存、本机中转与内置播放已接入；自动字幕匹配已接入，波形对齐仍未实现。"
                                 FontSize="12"
                                 Foreground="{StaticResource TextSecondaryBrush}"
                                 TextWrapping="Wrap"
