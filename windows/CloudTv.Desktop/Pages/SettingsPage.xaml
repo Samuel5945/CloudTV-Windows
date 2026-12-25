@@ -12,7 +12,7 @@
                 <StackPanel Spacing="5">
                     <TextBlock Text="设置" Style="{StaticResource PageTitleStyle}" />
                     <TextBlock
-                        Text="播放、网盘连接与关于 CloudTV for Windows 原型。"
+                        Text="播放、网盘连接与关于 CloudTV for Windows 0.2。"
                         Style="{StaticResource CaptionStyle}"
                         FontSize="13.5" />
                 </StackPanel>
@@ -40,7 +40,7 @@
                                     FontWeight="SemiBold"
                                     Foreground="{StaticResource TextPrimaryBrush}" />
                                 <TextBlock
-                                    Text="当前原型使用 WinUI MediaPlayer 播放本地演示片段；目标内核为 libmpv。"
+                                    Text="使用 mpv 作为播放内核，支持真实磁力边下边播、硬件解码与内封字幕。"
                                     FontSize="12"
                                     Foreground="{StaticResource TextTertiaryBrush}" />
                             </StackPanel>
@@ -60,7 +60,7 @@
                                     FontWeight="SemiBold"
                                     Foreground="{StaticResource TextPrimaryBrush}" />
                                 <TextBlock
-                                    Text="记录这项偏好；将在接入真实播放内核后生效。"
+                                    Text="下一部片源生效；关闭后 mpv 使用 CPU 解码。"
                                     FontSize="12"
                                     Foreground="{StaticResource TextTertiaryBrush}" />
                             </StackPanel>
@@ -87,7 +87,7 @@
                                     FontWeight="SemiBold"
                                     Foreground="{StaticResource TextPrimaryBrush}" />
                                 <TextBlock
-                                    Text="记录这项偏好；字幕对齐引擎将在后续版本接入。"
+                                    Text="仅保存偏好；字幕对齐引擎将在后续版本接入。"
                                     FontSize="12"
                                     Foreground="{StaticResource TextTertiaryBrush}" />
                             </StackPanel>
@@ -114,7 +114,7 @@
                                     FontWeight="SemiBold"
                                     Foreground="{StaticResource TextPrimaryBrush}" />
                                 <TextBlock
-                                    Text="进入播放页后立即开始播放。"
+                                    Text="进入播放页后立即开始播放；关闭后先暂停等待。"
                                     FontSize="12"
                                     Foreground="{StaticResource TextTertiaryBrush}" />
                             </StackPanel>
@@ -255,7 +255,7 @@
                             CornerRadius="10"
                             Padding="12,9">
                             <TextBlock
-                                Text="原型边界：本版没有真实的网盘登录、转存、磁力搜索或媒体中转；详情页的片源是内置样例。"
+                                Text="边界：网盘登录、转存与媒体中转尚未接入；当前可用的是 Torrentio / Knaben 公开磁力搜索与 P2P 边下边播。"
                                 FontSize="12"
                                 Foreground="{StaticResource TextSecondaryBrush}"
                                 TextWrapping="Wrap"
@@ -306,16 +306,16 @@
                             Margin="0,2,0,0" />
                         <StackPanel Grid.Column="1" Spacing="4" Margin="0,2,0,0">
                             <TextBlock
-                                Text="CloudTV for Windows · 原型 0.1.0"
+                                Text="CloudTV for Windows · 0.2.0"
                                 FontSize="15"
                                 FontWeight="SemiBold"
                                 Foreground="{StaticResource TextPrimaryBrush}" />
                             <TextBlock
-                                Text="WinUI 3 · C# · .NET 10 · 本地演示片单 · GPL-3.0"
+                                Text="WinUI 3 · C# · .NET 10 · libmpv · MonoTorrent · GPL-3.0"
                                 FontSize="12"
                                 Foreground="{StaticResource TextTertiaryBrush}" />
                             <TextBlock
-                                Text="这是 Windows 客户端的第一版：发现、搜索、详情选源、收藏、历史与演示播放已经打通。真实网盘授权、查源与 libmpv 内核将在下一阶段接入。"
+                                Text="真实 TMDB 中文搜索、真实免费磁力片源与 mpv 边下边播已经打通；网盘授权 / 转存、本机中转与字幕对齐尚未接入。"
                                 FontSize="12"
                                 Foreground="{StaticResource TextSecondaryBrush}"
                                 TextWrapping="Wrap"

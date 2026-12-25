@@ -148,6 +148,7 @@ public sealed partial class MainWindow : Window
         {
             Navigate(fallback);
         }
+
     }
 
     private void Nav_Click(object sender, RoutedEventArgs e)

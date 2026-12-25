@@ -7,12 +7,17 @@ namespace CloudTv.Desktop.Models;
 public sealed class HistoryEntry
 {
     public required MediaItem Media { get; init; }
-    public required SourceCandidate Source { get; init; }
-    public required DateTimeOffset WatchedAt { get; init; }
+    public required HistoryRecord Record { get; init; }
 
-    [JsonIgnore] public string TimeLabel => FormatTime(WatchedAt);
-    [JsonIgnore] public string MetaLine => $"{Media.KindLabel} · {Media.Year} · {Source.ProviderName} · {Source.MetricText}";
-    [JsonIgnore] public string SubLine => $"{Media.OriginalTitle} · {Source.SizeText} · {Source.Audio}";
+    [JsonIgnore] public string TimeLabel => FormatTime(Record.WatchedAt);
+    [JsonIgnore] public string MetaLine =>
+        string.IsNullOrWhiteSpace(Record.ProviderName)
+            ? $"{Media.KindLabel} · {Media.Year}"
+            : $"{Media.KindLabel} · {Media.Year} · {Record.ProviderName} · {Record.SourceLabel}";
+    [JsonIgnore] public string SubLine =>
+        Record.Season > 0
+            ? $"第 {Record.Season} 季 · 第 {Record.Episode} 集 · {Record.SizeText}".TrimEnd(' ', '·')
+            : Record.SizeText;
     [JsonIgnore] public ImageSource Thumb => Media.PosterImage;
 
     private static string FormatTime(DateTimeOffset when)

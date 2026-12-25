@@ -21,7 +21,7 @@
                 <StackPanel Spacing="5">
                     <TextBlock Text="搜索" Style="{StaticResource PageTitleStyle}" />
                     <TextBlock
-                        Text="从本地演示片单中查找电影、剧集、演员与类型。"
+                        Text="在本地精选片单与 TMDB 中文片库中查找电影、剧集、演员与类型。"
                         Style="{StaticResource CaptionStyle}"
                         FontSize="13.5" />
                 </StackPanel>
@@ -128,6 +128,60 @@
                     <ItemsRepeater
                         x:Name="ResultsRepeater"
                         ItemTemplate="{StaticResource SearchCardTemplate}">
+                        <ItemsRepeater.Layout>
+                            <UniformGridLayout
+                                MinItemWidth="168"
+                                MinItemHeight="302"
+                                MinColumnSpacing="16"
+                                MinRowSpacing="22"
+                                ItemsStretch="Fill" />
+                        </ItemsRepeater.Layout>
+                    </ItemsRepeater>
+                </StackPanel>
+
+                <!-- Live metadata search (TMDB zh addon) -->
+                <StackPanel x:Name="OnlineSection" Spacing="12" Visibility="Collapsed">
+                    <Grid>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock
+                                Text="在线搜索"
+                                FontSize="18"
+                                FontWeight="SemiBold"
+                                Foreground="{StaticResource TextPrimaryBrush}" />
+                            <Border Style="{StaticResource TagBorderStyle}" VerticalAlignment="Center">
+                                <TextBlock Text="TMDB 中文 · 实时" Style="{StaticResource TagTextStyle}" />
+                            </Border>
+                        </StackPanel>
+                        <TextBlock
+                            x:Name="OnlineCountText"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center"
+                            FontSize="12.5"
+                            Foreground="{StaticResource TextTertiaryBrush}" />
+                    </Grid>
+
+                    <StackPanel x:Name="OnlineLoading" Orientation="Horizontal" Spacing="8">
+                        <ProgressRing
+                            IsActive="True"
+                            Width="18"
+                            Height="18"
+                            Foreground="{StaticResource AccentBrush}" />
+                        <TextBlock
+                            x:Name="OnlineStatusText"
+                            Text="正在搜索在线片库…"
+                            FontSize="12.5"
+                            Foreground="{StaticResource TextSecondaryBrush}"
+                            VerticalAlignment="Center" />
+                    </StackPanel>
+
+                    <TextBlock
+                        x:Name="OnlineErrorText"
+                        Visibility="Collapsed"
+                        FontSize="12.5"
+                        Foreground="{StaticResource DangerBrush}"
+                        TextWrapping="Wrap" />
+
+                    <ItemsRepeater x:Name="OnlineRepeater" ItemTemplate="{StaticResource SearchCardTemplate}">
                         <ItemsRepeater.Layout>
                             <UniformGridLayout
                                 MinItemWidth="168"

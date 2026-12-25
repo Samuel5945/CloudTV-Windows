@@ -11,6 +11,11 @@ public sealed class HistoryRecord
 {
     public string MediaId { get; set; } = string.Empty;
     public string SourceId { get; set; } = string.Empty;
+    public string SourceLabel { get; set; } = string.Empty;
+    public string ProviderName { get; set; } = string.Empty;
+    public string SizeText { get; set; } = string.Empty;
+    public int Season { get; set; }
+    public int Episode { get; set; }
     public DateTimeOffset WatchedAt { get; set; }
 }
 

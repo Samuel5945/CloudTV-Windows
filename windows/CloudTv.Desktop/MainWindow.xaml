@@ -33,14 +33,14 @@
                     <StackPanel Orientation="Horizontal" Spacing="6" Margin="4,0,0,0">
                         <Border Background="{StaticResource AccentSoftBrush}" CornerRadius="4" Padding="6,2">
                             <TextBlock
-                                Text="WINDOWS 原型"
+                                Text="WINDOWS 0.2"
                                 FontSize="9.5"
                                 CharacterSpacing="80"
                                 Foreground="{StaticResource AccentBrush}"
                                 FontWeight="SemiBold" />
                         </Border>
                         <Border Background="#FF152238" CornerRadius="4" Padding="6,2">
-                            <TextBlock Text="0.1.0" FontSize="9.5" Foreground="{StaticResource TextTertiaryBrush}" />
+                            <TextBlock Text="0.2.0" FontSize="9.5" Foreground="{StaticResource TextTertiaryBrush}" />
                         </Border>
                     </StackPanel>
                 </StackPanel>
@@ -170,10 +170,10 @@
                                 FontSize="12"
                                 Foreground="{StaticResource AccentBrush}"
                                 VerticalAlignment="Center" />
-                            <TextBlock Text="Windows 预览版" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" />
+                            <TextBlock Text="Windows 可用版" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" />
                         </StackPanel>
                         <TextBlock
-                            Text="片单、选源与播放的完整流程演示，片源为内置样例。"
+                            Text="真实片单搜索 · 免费磁力选源 · mpv 边下边播。网盘与字幕对齐尚未接入。"
                             FontSize="11.5"
                             Foreground="{StaticResource TextTertiaryBrush}"
                             TextWrapping="Wrap"

@@ -10,9 +10,9 @@ using Windows.Storage.Streams;
 namespace CloudTv.Desktop.Services;
 
 /// <summary>
-/// Drives the prototype end-to-end with the real navigation and state code and
-/// writes in-app screenshots plus a machine-readable report. Used only when the
-/// process is started with "--smoke".
+/// Drives the app end-to-end with the real online metadata, real free-magnet
+/// source search and a real Sintel (CC-BY) torrent played through mpv.
+/// Writes in-app screenshots plus a machine-readable report. Used only with --smoke.
 /// </summary>
 public static class SmokeRunner
 {
@@ -24,76 +24,125 @@ public static class SmokeRunner
         var checks = new List<Check>();
         var screenshots = new List<string>();
         var startedAt = DateTimeOffset.Now;
+        string? error = null;
+        string? playerState = null;
 
-        await Task.Delay(1000);
-        await ShotAsync(window, outputDirectory, "01-home.png", screenshots);
-
-        if (window.RootFrameControl.Content is HomePage home)
+        try
         {
-            home.ScrollForSmoke(540);
-            await Task.Delay(650);
-            await ShotAsync(window, outputDirectory, "02-home-catalogue.png", screenshots);
-        }
+            await Task.Delay(1100);
+            await ShotAsync(window, outputDirectory, "01-home.png", screenshots);
 
-        // Empty library states, before any interaction writes to the smoke profile.
-        window.Navigate("favorites");
-        await Task.Delay(550);
-        await ShotAsync(window, outputDirectory, "15-empty-favorites.png", screenshots);
-        window.Navigate("history");
-        await Task.Delay(550);
-        await ShotAsync(window, outputDirectory, "16-empty-history.png", screenshots);
+            if (window.RootFrameControl.Content is HomePage home)
+            {
+                home.ScrollForSmoke(540);
+                await Task.Delay(650);
+                await ShotAsync(window, outputDirectory, "02-home-catalogue.png", screenshots);
+            }
 
-        // Search: a title, then a filtered genre query, then an empty result.
-        window.Navigate("search");
-        await Task.Delay(500);
-        (window.RootFrameControl.Content as SearchPage)?.SetQueryForSmoke("沙丘");
-        await Task.Delay(500);
-        var dune = App.Catalog.Search("沙丘");
-        checks.Add(new Check(
-            "搜索「沙丘」命中唯一作品",
-            dune.Count == 1 && dune[0].Id == "dune-part-two",
-            string.Join(",", dune.Select(item => item.Id))));
-        await ShotAsync(window, outputDirectory, "03-search-dune.png", screenshots);
+            window.Navigate("favorites");
+            await Task.Delay(550);
+            await ShotAsync(window, outputDirectory, "03-empty-favorites.png", screenshots);
+            window.Navigate("history");
+            await Task.Delay(550);
+            await ShotAsync(window, outputDirectory, "04-empty-history.png", screenshots);
 
-        window.Navigate("search", new SearchRequest("科幻", "movie"));
-        await Task.Delay(650);
-        var sciFi = App.Catalog.Search("科幻", "movie");
-        checks.Add(new Check(
-            "电影 + 科幻 过滤",
-            sciFi.Count == 7 && sciFi.All(item => item.Kind == "movie" && item.Genres.Contains("科幻")),
-            $"{sciFi.Count} results: {string.Join(",", sciFi.Select(item => item.Id))}"));
-        await ShotAsync(window, outputDirectory, "04-search-filter.png", screenshots);
+            // ---------------------------------------------------- real search
+            window.Navigate("search");
+            await Task.Delay(500);
+            var search = window.RootFrameControl.Content as SearchPage
+                         ?? throw new InvalidOperationException("SearchPage was not the frame content.");
 
-        window.Navigate("search");
-        await Task.Delay(450);
-        (window.RootFrameControl.Content as SearchPage)?.SetQueryForSmoke("不存在的片名xyz");
-        await Task.Delay(500);
-        checks.Add(new Check(
-            "搜索空结果状态",
-            App.Catalog.Search("不存在的片名xyz").Count == 0,
-            "0 results"));
-        await ShotAsync(window, outputDirectory, "05-search-empty.png", screenshots);
-
-        // Detail + sources.
-        window.Navigate("detail", "interstellar");
-        await Task.Delay(850);
-        var detail = window.RootFrameControl.Content as DetailPage;
-        checks.Add(new Check(
-            "详情页加载《星际穿越》",
-            detail is not null && window.RootFrameControl.Content is DetailPage,
-            detail is null ? "DetailPage was not the frame content" : "ok"));
-        await ShotAsync(window, outputDirectory, "06-detail-top.png", screenshots);
-
-        if (detail is not null)
-        {
-            detail.ScrollToSourcesForSmoke();
-            await Task.Delay(750);
-            var qualityOrder = detail.SourceIdsForSmoke;
+            search.SetQueryForSmoke("沙丘");
+            await Task.Delay(450);
+            var localDune = App.Catalog.Search("沙丘");
             checks.Add(new Check(
-                "画质优先：首个候选为 magnet-4k",
-                qualityOrder.Count == 6 && qualityOrder[0] == "magnet-4k",
-                string.Join(",", qualityOrder)));
-            await ShotAsync(window, outputDirectory, "07-detail-sources.png", screenshots);
+                "本地搜索「沙丘」命中唯一作品",
+                localDune.Count == 1 && localDune[0].Id == "dune-part-two",
+                string.Join(",", localDune.Select(item => item.Id))));
+
+            await WaitUntilAsync(() => !search.IsOnlineLoadingForSmoke, 15000, "在线搜索「沙丘」");
+            checks.Add(new Check(
+                "TMDB 中文在线搜索「沙丘」有结果",
+                search.OnlineResultCountForSmoke > 0,
+                $"online={search.OnlineResultCountForSmoke}"));
+            await Task.Delay(1400); // let the remote poster images finish loading
+            await ShotAsync(window, outputDirectory, "05-search-dune.png", screenshots);
+
+            search.SetQueryForSmoke("教父");
+            await Task.Delay(500);
+            await WaitUntilAsync(() => !search.IsOnlineLoadingForSmoke, 15000, "在线搜索「教父」");
+            var godfather = search.OnlineItemsForSmoke.FirstOrDefault(item => item.ImdbId == "tt0068646")
+                            ?? search.OnlineItemsForSmoke.FirstOrDefault(item => !string.IsNullOrWhiteSpace(item.ImdbId));
+            checks.Add(new Check(
+                "在线搜索「教父」找到有 IMDb 编号的条目",
+                godfather is not null,
+                godfather is null ? "no result" : $"{godfather.Id} · {godfather.Title}"));
+            await Task.Delay(1400); // remote posters
+            await ShotAsync(window, outputDirectory, "06-search-online.png", screenshots);
+
+            window.Navigate("search", new SearchRequest("科幻", "movie"));
+            await Task.Delay(450);
+            var filterSearch = window.RootFrameControl.Content as SearchPage
+                               ?? throw new InvalidOperationException("SearchPage was not the frame content.");
+            await WaitUntilAsync(() => !filterSearch.IsOnlineLoadingForSmoke, 15000, "在线搜索「科幻」");
+            var sciFi = App.Catalog.Search("科幻", "movie");
+            checks.Add(new Check(
+                "本地电影 + 科幻筛选",
+                sciFi.Count == 7 && sciFi.All(item => item.Kind == "movie" && item.Genres.Contains("科幻")),
+                $"{sciFi.Count} results"));
+            await ShotAsync(window, outputDirectory, "07-search-filter.png", screenshots);
+
+            filterSearch.SetQueryForSmoke("不存在的片名xyz");
+            await Task.Delay(500);
+            await WaitUntilAsync(() => !filterSearch.IsOnlineLoadingForSmoke, 15000, "在线搜索空结果");
+            await Task.Delay(250);
+            checks.Add(new Check(
+                "搜索空结果状态（本地与在线均为空）",
+                filterSearch.OnlineResultCountForSmoke == 0 && App.Catalog.Search("不存在的片名xyz").Count == 0,
+                $"online={filterSearch.OnlineResultCountForSmoke}"));
+            await ShotAsync(window, outputDirectory, "08-search-empty.png", screenshots);
+
+            // ------------------------------------------- online metadata detail
+            if (godfather is not null)
+            {
+                window.Navigate("detail", godfather.Id);
+                var onlineDetail = await WaitForDetailAsync(window, 45000, "在线详情（教父）");
+                checks.Add(new Check(
+                    "在线详情加载中文元数据",
+                    onlineDetail.MediaIdForSmoke == godfather.Id &&
+                    !string.IsNullOrWhiteSpace(onlineDetail.TitleForSmoke),
+                    onlineDetail.TitleForSmoke ?? "no title"));
+                await ShotAsync(window, outputDirectory, "09-online-detail.png", screenshots);
+                await WaitUntilAsync(() => !onlineDetail.SourceLoadingForSmoke, 45000, "在线详情片源搜索");
+                checks.Add(new Check(
+                    "在线条目（教父）的真实免费磁力搜索有结果",
+                    onlineDetail.SourceCountForSmoke > 0,
+                    $"sources={onlineDetail.SourceCountForSmoke}, error={onlineDetail.SourceErrorForSmoke ?? "none"}"));
+                onlineDetail.ScrollToSourcesForSmoke();
+                await Task.Delay(700);
+                await ShotAsync(window, outputDirectory, "10-online-detail-sources.png", screenshots);
+            }
+
+            // ---------------------------------------------- curated detail etc.
+            window.Navigate("detail", "interstellar");
+            var detail = await WaitForDetailAsync(window, 45000, "《星际穿越》片源搜索");
+            checks.Add(new Check(
+                "《星际穿越》真实免费磁力搜索有结果",
+                detail.SourceCountForSmoke > 0 && detail.SourceErrorForSmoke is null,
+                $"sources={detail.SourceCountForSmoke}, error={detail.SourceErrorForSmoke ?? "none"}"));
+            await ShotAsync(window, outputDirectory, "11-detail-top.png", screenshots);
+
+            detail.ScrollToSourcesForSmoke();
+            await Task.Delay(700);
+            await ShotAsync(window, outputDirectory, "12-detail-sources.png", screenshots);
+
+            var seedersSorted = detail.SourcesForSmoke
+                .Zip(detail.SourcesForSmoke.Skip(1), (a, b) => (a.Seeders ?? -1) >= (b.Seeders ?? -1))
+                .All(ok => ok);
+            checks.Add(new Check(
+                "片源默认按做种数从高到低排序",
+                detail.SourceCountForSmoke > 1 && seedersSorted,
+                $"top={detail.SourcesForSmoke[0].Seeders} · {detail.SourcesForSmoke[0].FileName}"));
 
             detail.ToggleFavoriteForSmoke();
             await Task.Delay(400);
@@ -101,102 +150,165 @@ public static class SmokeRunner
                 "收藏《星际穿越》并持久化",
                 App.Store.IsFavorite("interstellar") && App.Store.State.Favorites.Count == 1,
                 $"favorites=[{string.Join(",", App.Store.State.Favorites)}]"));
-            await ShotAsync(window, outputDirectory, "08-detail-favorited.png", screenshots);
-
-            // Let the Inline InfoBar auto-dismiss before the sorting screenshot.
+            await ShotAsync(window, outputDirectory, "13-detail-favorited.png", screenshots);
             await Task.Delay(2700);
+
+            detail.SortByQualityForSmoke();
+            await Task.Delay(500);
+            var qualitySorted = detail.SourcesForSmoke
+                .Zip(detail.SourcesForSmoke.Skip(1), (a, b) => a.Score >= b.Score)
+                .All(ok => ok);
+            checks.Add(new Check(
+                "片源可切换为「画质优先」",
+                detail.SourceCountForSmoke > 1 && qualitySorted,
+                $"topScore={detail.SourcesForSmoke[0].Score}"));
+            await ShotAsync(window, outputDirectory, "14-detail-quality-sort.png", screenshots);
             detail.SortBySeedersForSmoke();
-            await Task.Delay(550);
-            var seederOrder = detail.SourceIdsForSmoke;
+            await Task.Delay(300);
+
+            // -------------------------------------------------- real series
+            window.Navigate("detail", "severance");
+            var series = await WaitForDetailAsync(window, 45000, "《人生切割术》S01E01 片源");
             checks.Add(new Check(
-                "做种数优先：两个磁力候选排在网盘候选之前",
-                seederOrder.Count == 6
-                && seederOrder[0].StartsWith("magnet-", StringComparison.Ordinal)
-                && seederOrder[1].StartsWith("magnet-", StringComparison.Ordinal),
-                string.Join(",", seederOrder)));
-            await ShotAsync(window, outputDirectory, "09-detail-seeders.png", screenshots);
+                "剧集 S01E01 真实免费磁力搜索有结果",
+                series.SourceCountForSmoke > 0,
+                $"sources={series.SourceCountForSmoke}, error={series.SourceErrorForSmoke ?? "none"}"));
+            await ShotAsync(window, outputDirectory, "15-series-detail.png", screenshots);
 
-            detail.PlaySourceForSmoke("magnet-4k");
-        }
+            // --------------------------- real playback: Sintel (CC-BY, IMDb tt1727587)
+            var sintelList = await App.Online.SearchAsync("Sintel", "movie");
+            var sintel = sintelList.FirstOrDefault(item => item.ImdbId == "tt1727587");
+            checks.Add(new Check("在线搜索找到开放影片 Sintel（tt1727587）", sintel is not null,
+                sintel is null ? "no result" : $"{sintel.Id} · {sintel.Title}"));
 
-        PlayerPage? player = null;
-        var playerState = "none";
-        uint videoWidth = 0;
-        double position = 0;
-        for (var i = 0; i < 40; i++)
-        {
-            await Task.Delay(250);
-            player = window.RootFrameControl.Content as PlayerPage;
-            if (player is null)
+            if (sintel is not null)
             {
-                continue;
+                window.Navigate("detail", sintel.Id);
+                var sintelDetail = await WaitForDetailAsync(window, 45000, "Sintel 片源");
+                var candidates = sintelDetail.SourcesForSmoke;
+                checks.Add(new Check(
+                    "Sintel 真实免费磁力搜索有结果",
+                    candidates.Count > 0,
+                    $"sources={candidates.Count}, error={sintelDetail.SourceErrorForSmoke ?? "none"}"));
+
+                var chosen = candidates
+                    .Where(candidate => candidate.FileName.Contains("1080p", StringComparison.OrdinalIgnoreCase))
+                    .OrderByDescending(candidate => candidate.Seeders ?? -1)
+                    .FirstOrDefault()
+                    ?? candidates.OrderByDescending(candidate => candidate.Seeders ?? -1).FirstOrDefault();
+
+                if (chosen is not null)
+                {
+                    playerState = "starting";
+                    PlayerPage? player = null;
+                    var attempts = candidates
+                        .OrderByDescending(candidate => candidate.Seeders ?? -1)
+                        .ThenByDescending(candidate => candidate.Score)
+                        .Take(3)
+                        .ToList();
+                    var attemptNumber = 0;
+                    foreach (var candidate in attempts)
+                    {
+                        attemptNumber++;
+                        playerState = "starting (attempt " + attemptNumber + ")";
+                        sintelDetail.PlaySourceForSmoke(candidate.Id);
+                        var deadline = DateTime.UtcNow.AddSeconds(150);
+                        while (DateTime.UtcNow < deadline)
+                        {
+                            await Task.Delay(500);
+                            player = window.RootFrameControl.Content as PlayerPage;
+                            if (player is null)
+                            {
+                                continue;
+                            }
+
+                            if (player.IsPlayingForSmoke || player.ErrorForSmoke is not null)
+                            {
+                                break;
+                            }
+                        }
+
+                        playerState = player?.IsPlayingForSmoke == true
+                            ? $"playing pos={player.PositionForSmoke:0.0}s duration={player.DurationForSmoke:0.0}s"
+                            : "error: " + (player?.ErrorForSmoke ?? player?.StatusForSmoke ?? "no PlayerPage");
+                        if (player?.IsPlayingForSmoke == true)
+                        {
+                            break;
+                        }
+                    }
+
+                    checks.Add(new Check(
+                        "Sintel 真实磁力片源通过 mpv 播出首帧",
+                        player?.IsPlayingForSmoke == true,
+                        $"{playerState} · attempts={attemptNumber}"));
+
+                    if (player?.IsPlayingForSmoke == true)
+                    {
+                        // The film fades in from black for the first few seconds.
+                        // Wait until a real snowy frame is visible for the live shot.
+                        await Task.Delay(5200);
+                        await ShotAsync(window, outputDirectory, "16-player.png", screenshots);
+                        // run-smoke.ps1 captures the live mpv window in this window.
+                        await Task.Delay(2600);
+                        checks.Add(new Check(
+                            "mpv 返回有效时长与播放进度",
+                            player.DurationForSmoke > 0 && player.PositionForSmoke > 0.05,
+                            $"position={player.PositionForSmoke:0.0}s duration={player.DurationForSmoke:0.0}s"));
+                        checks.Add(new Check(
+                            "真实播放写入历史记录",
+                            App.Store.State.History.Any(record => record.MediaId == sintel.Id),
+                            $"history={App.Store.State.History.Count}"));
+                    }
+                }
             }
 
-            playerState = player.PlaybackStateForSmoke;
-            videoWidth = player.NaturalVideoWidthForSmoke;
-            position = player.PositionSecondsForSmoke;
-            if (playerState == "Playing" && videoWidth > 0)
+            window.Navigate("favorites");
+            await Task.Delay(700);
+            await ShotAsync(window, outputDirectory, "17-favorites.png", screenshots);
+
+            window.Navigate("history");
+            await Task.Delay(800);
+            await ShotAsync(window, outputDirectory, "18-history.png", screenshots);
+
+            window.Navigate("settings");
+            await Task.Delay(650);
+            await ShotAsync(window, outputDirectory, "19-settings.png", screenshots);
+
+            if (window.RootFrameControl.Content is SettingsPage settings)
             {
-                break;
+                var hardwareBefore = settings.HardwareDecodingForSmoke;
+                settings.ToggleHardwareForSmoke();
+                await Task.Delay(350);
+                var hardwareAfter = settings.HardwareDecodingForSmoke;
+                checks.Add(new Check(
+                    "设置开关写入本机偏好",
+                    hardwareBefore && !hardwareAfter,
+                    $"HardwareDecoding {hardwareBefore} -> {hardwareAfter}"));
+                settings.ToggleHardwareForSmoke();
+                await Task.Delay(250);
+                settings.ScrollForSmoke(520);
+                await Task.Delay(650);
+                await ShotAsync(window, outputDirectory, "20-settings-more.png", screenshots);
+            }
+
+            window.Navigate("home");
+            await Task.Delay(700);
+            if (window.RootFrameControl.Content is HomePage personalizedHome)
+            {
+                personalizedHome.ScrollForSmoke(380);
+                await Task.Delay(650);
+                await ShotAsync(window, outputDirectory, "21-home-personalized.png", screenshots);
             }
         }
-
-        checks.Add(new Check(
-            "演示片段进入 Playing",
-            playerState == "Playing" && videoWidth > 0,
-            $"state={playerState} videoWidth={videoWidth} position={position:0.0}s"));
-        checks.Add(new Check(
-            "播放记录写入历史",
-            App.Store.State.History.Any(record =>
-                record.MediaId == "interstellar" && record.SourceId == "magnet-4k"),
-            $"history={App.Store.State.History.Count}"));
-        await Task.Delay(1500);
-        player?.ShowControlsForSmoke();
-        await Task.Delay(800);
-        await ShotAsync(window, outputDirectory, "10-player.png", screenshots);
-        // Give an external harness a window in which the live player is visible.
-        await Task.Delay(3000);
-
-        window.Navigate("favorites");
-        await Task.Delay(650);
-        await ShotAsync(window, outputDirectory, "11-favorites.png", screenshots);
-        window.Navigate("history");
-        await Task.Delay(650);
-        await ShotAsync(window, outputDirectory, "12-history.png", screenshots);
-        window.Navigate("settings");
-        await Task.Delay(650);
-        await ShotAsync(window, outputDirectory, "13-settings.png", screenshots);
-
-        if (window.RootFrameControl.Content is SettingsPage settings)
+        catch (Exception ex)
         {
-            var hardwareBefore = settings.HardwareDecodingForSmoke;
-            settings.ToggleHardwareForSmoke();
-            await Task.Delay(350);
-            var hardwareAfter = settings.HardwareDecodingForSmoke;
-            checks.Add(new Check(
-                "设置开关写入本机偏好",
-                hardwareBefore && !hardwareAfter,
-                $"HardwareDecoding {hardwareBefore} -> {hardwareAfter}"));
-            settings.ToggleHardwareForSmoke();
-            await Task.Delay(250);
-
-            settings.ScrollForSmoke(520);
-            await Task.Delay(650);
-            await ShotAsync(window, outputDirectory, "14-settings-more.png", screenshots);
-        }
-
-        window.Navigate("home");
-        await Task.Delay(700);
-        if (window.RootFrameControl.Content is HomePage personalizedHome)
-        {
-            personalizedHome.ScrollForSmoke(380);
-            await Task.Delay(650);
-            await ShotAsync(window, outputDirectory, "17-home-personalized.png", screenshots);
+            error = ex.ToString();
+            App.Log("Smoke flow exception: " + ex);
         }
 
         var report = new
         {
-            app = "CloudTV for Windows prototype 0.1.0",
+            app = "CloudTV for Windows 0.2.0",
             startedAt = startedAt.ToString("O"),
             completedAt = DateTimeOffset.Now.ToString("O"),
             catalog = new
@@ -208,20 +320,21 @@ public static class SmokeRunner
             },
             checks,
             screenshots,
-            player = new
-            {
-                state = playerState,
-                videoWidth,
-                positionSeconds = Math.Round(position, 2),
-            },
+            player = playerState,
+            error,
             favorites = App.Store.State.Favorites,
             history = App.Store.State.History.Select(record => new
             {
                 record.MediaId,
                 record.SourceId,
+                record.SourceLabel,
+                record.ProviderName,
+                record.SizeText,
+                record.Season,
+                record.Episode,
                 watchedAt = record.WatchedAt.ToString("O"),
             }),
-            passed = checks.All(check => check.Pass),
+            passed = error is null && checks.Count > 0 && checks.All(check => check.Pass),
         };
 
         var options = new JsonSerializerOptions
@@ -232,6 +345,42 @@ public static class SmokeRunner
         await File.WriteAllTextAsync(
             Path.Combine(outputDirectory, "smoke-report.json"),
             JsonSerializer.Serialize(report, options));
+
+        if (error is not null)
+        {
+            throw new InvalidOperationException("Smoke flow failed: " + error.Split('\n')[0]);
+        }
+    }
+
+    private static async Task<DetailPage> WaitForDetailAsync(MainWindow window, int timeoutMs, string label)
+    {
+        var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+        while (DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(200);
+            if (window.RootFrameControl.Content is DetailPage page &&
+                page.MediaIdForSmoke is not null &&
+                !page.SourceLoadingForSmoke)
+            {
+                return page;
+            }
+        }
+
+        throw new TimeoutException("等待详情页超时：" + label);
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition, int timeoutMs, string label)
+    {
+        var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+        while (!condition())
+        {
+            if (DateTime.UtcNow >= deadline)
+            {
+                throw new TimeoutException("等待超时：" + label);
+            }
+
+            await Task.Delay(150);
+        }
     }
 
     private static async Task ShotAsync(

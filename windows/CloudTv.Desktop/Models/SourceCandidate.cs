@@ -19,9 +19,21 @@ public sealed class SourceCandidate
     public required string Subtitle { get; init; }
     public required int Score { get; init; }
     public int? Seeders { get; init; }
+    public string InfoHash { get; init; } = string.Empty;
+    public string MagnetUri { get; init; } = string.Empty;
+    public int? FileIndex { get; init; }
+    public string Origin { get; init; } = string.Empty;
 
     [JsonIgnore] public bool IsCloud => ProviderId != "magnet";
     [JsonIgnore] public string DetailLine => $"{SizeText}  ·  {Audio}  ·  {Subtitle}";
+    [JsonIgnore] public string SourceLabel
+    {
+        get
+        {
+            var tags = Tags.Count > 0 ? string.Join(" ", Tags.Take(3)) : "视频";
+            return $"{tags} · {SizeText}";
+        }
+    }
     [JsonIgnore] public string MetricText =>
         Seeders is { } seeders
             ? string.Create(CultureInfo.InvariantCulture, $"{seeders} 做种")

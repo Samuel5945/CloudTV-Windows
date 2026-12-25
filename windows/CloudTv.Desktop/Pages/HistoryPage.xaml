@@ -61,7 +61,7 @@
                                 FontFamily="Segoe MDL2 Assets"
                                 Glyph="&#xE768;"
                                 FontSize="11" />
-                            <TextBlock Text="继续播放" FontSize="13.5" FontWeight="SemiBold" />
+                            <TextBlock Text="再次选源" FontSize="13.5" FontWeight="SemiBold" />
                         </StackPanel>
                     </Button>
                 </Grid>

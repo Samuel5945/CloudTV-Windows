@@ -17,6 +17,8 @@ local.properties
 # Windows prototype build output (screenshots under windows/artifacts are kept)
 /windows/CloudTv.Desktop/bin/
 /windows/CloudTv.Desktop/obj/
+/windows/tools/TorrentProbe/bin/
+/windows/tools/TorrentProbe/obj/
 /windows/dist/
 /windows/**/profile/
 /windows/**/smoke-profile/

@@ -1,27 +1,28 @@
-# CloudTV for Windows · 0.1.0 原型
+# CloudTV for Windows · 0.2.0
 
-Windows 客户端的第一版可运行原型：**WinUI 3 · C# · .NET 10**。  
-它把「发现 → 搜索 → 详情 → 选源 → 播放 → 收藏 / 历史」整条交互链走通，验证原生 Windows 外壳和本地状态层。
+真正可用的 Windows 客户端第一版。`0.1.0` 的演示片源已经换成 **真实的 TMDB 中文元数据搜索、真实的免费磁力搜索、真实的 P2P 边下边播和嵌入的 mpv 播放内核**。
 
-![CloudTV for Windows 预览](artifacts/preview.jpg)
+![CloudTV for Windows 0.2.0 预览](artifacts/preview.jpg)
 
-> 这一版验证的是界面、交互与本地状态。真实的网盘授权、查源、匹配和 libmpv 播放内核**还没有接入**，详情页与设置页也明确标注了这一点。请看下面的「原型边界」。
+## 0.2.0 已经可用
 
-## 已经能做什么
+- **真实元数据**：在线搜索使用 TMDB 中文 addon（`tmdb.elfhosted.com/zh`），详情用 Cinemeta 补英文原名与演职员；点开在线结果会加载中文海报、简介、评分和类型。在线看过的条目会缓存到本机，收藏 / 历史离线也能解析。
+- **真实片源**：每部影片 / 每集同时查询 **Torrentio** 与 **Knaben** 两个公开索引，按片名 / 年份 / `SxxExx` 过滤、按 info hash 去重，解析分辨率、HDR/DV、REMUX、编码、音轨等标签，显示真实大小与做种数。默认「做种数优先」，也可切「画质优先」；每次最多展示 24 条候选。
+- **真实播放**：MonoTorrent 取得磁力元数据、只对选中的视频文件设高优先级、按需下载；应用内置的 `RangeHttpServer` 在 `127.0.0.1` 上提供带随机令牌的 HTTP Range 流，**mpv 通过 `--wid` 嵌在播放页的视频区域**里。不是预告片，也不是模拟进度。
+- **播放界面**：播放 / 暂停、可拖动的进度条、时间显示、结束重播；加载阶段会显示「获取种子元数据 → 选择视频文件 → 启动播放器 → 缓冲画面」以及连接数、下载速度、缓存进度。失败时有「重试」和「换一个片源」。
+- **剧集**：详情页选季 / 选集后重新查源（本地片单的剧集有准确季数，在线剧集默认 1–10 季 × 1–30 集）。Torrentio 的季包也能在获取元数据后按 `SxxExx` 找到对应视频文件。
+- **设置**：自动播放、硬件解码（`mpv --hwdec=auto-safe` / `--hwdec=no`，下一部片源生效）会真实生效；自动匹配字幕仍是偏好占位。网盘连接页面明确标注「未接入」。
+- **收藏 / 历史**：本地持久化。历史记录保存片源标签、大小、季集；「再次选源」回到详情页重新走真实搜索。
 
-- **发现** — 4 个可切换的「编辑精选」头图（换一部 / 圆点）；热门电影 11 部、高分剧集 4 部的横向片单；有收藏或历史后，首页会多出「继续观看」与「我的收藏」。
-- **搜索** — 片名、原名、演员、类型、电影/剧集即时过滤；全部 / 电影 / 剧集筛选；热门搜索词；结果计数与空结果状态。
-- **详情 & 选源** — 宽幅背景、海报、中文简介、主演、类型；6 条演示候选（阿里云盘 / 夸克网盘 / 免费磁力，覆盖 4K、1080P、REMUX、HDR 等标签）；支持「画质优先 / 做种数优先」排序；可切换收藏并看到反馈。
-- **播放** — WinUI `MediaPlayerElement` 播放内置的 Sintel 预告片（1280×720，52 秒，可循环），带系统播放控制条；设置里的「打开片源后自动播放」已接入。
-- **收藏 / 历史** — 空状态、收藏网格、最近观看列表、继续播放、清空历史（二次确认）。一个作品只保留最近一次观看记录。
-- **设置** — 硬件加速、自动字幕匹配开关会持久化偏好（界面写明尚未接入真实引擎）；自动播放开关已接入播放页；网盘连接为明确的「未接入」占位；外观与关于。
-- **本地状态** — `%LOCALAPPDATA%\CloudTV\state.json`。若该目录不可写，会回退到 exe 旁的 `profile\state.json`。冒烟测试用独立的 `smoke` / `smoke-profile` 目录，不污染正常数据。
+仍**没有**接入的部分：阿里云盘 / 夸克网盘的登录、转存、本机媒体中转；外挂字幕加载、音轨 / 字幕切换 UI 与自动字幕对齐；安装器和代码签名。请继续看「边界」。
 
 ## 运行
 
-### 打包版
+### 打包版（推荐）
 
-解压 `windows/dist/CloudTV-win-x64.zip`，双击 `CloudTV.exe`。这是 x64、自包含的 WinUI 3 应用（已包含 Windows App SDK 运行时），不需要另装 .NET。要求 Windows 10 1809 或更高版本。
+解压 `windows/dist/CloudTV-win-x64.zip`，双击 `CloudTv.exe`。这是 x64、自包含的 WinUI 3 应用，不需要另装 .NET；需要 Windows 10 1809 或更高版本。本次实际验证环境是 Windows 10 22H2（19045）x64。
+
+第一次播放时会把内置的 `Assets/mpv/mpv-runtime.zip`（约 49 MB）解压到本机应用数据目录，并开始 P2P 下载。
 
 ### 从源码构建
 
@@ -32,9 +33,9 @@ pwsh .\build.ps1
 # 产物：CloudTv.Desktop\bin\x64\Debug\net10.0-windows10.0.19041.0\win-x64\CloudTv.exe
 ```
 
-`build.ps1` 会依次查找 `CLOUDTV_DOTNET` 环境变量、`%USERPROFILE%\.dotnet10\dotnet.exe` 和 PATH 上的 `dotnet`。本机已把 .NET 10 SDK 装在 `%USERPROFILE%\.dotnet10`。加 `-Configuration Release` 可构建 Release，`-Run` 会在构建后启动。
+`build.ps1` 会依次查找 `CLOUDTV_DOTNET` 环境变量、`%USERPROFILE%\.dotnet10\dotnet.exe` 和 PATH 上的 `dotnet`。本机 SDK 在 `%USERPROFILE%\.dotnet10`。加 `-Configuration Release` 可构建 Release，`-Run` 会在构建后启动。
 
-### 冒烟测试 / 重新生成截图
+### 真实端到端冒烟
 
 先构建 Debug，再执行：
 
@@ -42,96 +43,126 @@ pwsh .\build.ps1
 pwsh .\tools\run-smoke.ps1
 ```
 
-脚本用 `--smoke` 启动应用（隔离的本地状态），在 UI 线程上自动走完整条流程，把 17 张界面截图、`smoke-report.json` 和一张真实播放窗口抓屏写到 `artifacts\screenshots`。它会检查报告里的 `passed`，全部通过才以成功退出。
+它会用 `--smoke` 启动应用（独立 profile，不碰正常数据），真实走一遍：在线搜索「教父」→ 打开在线详情 → 查《星际穿越》片源 → 收藏 → 查剧集 S01E01 片源 → 搜索开放影片 **Sintel** 并通过 Torrentio / Knaben 的真实免费磁力源用 mpv 播放 → 收藏 / 历史 / 设置。
+
+- 需要网络与 P2P；会真实连接 BitTorrent 节点（测试片源是 CC-BY 的 Sintel，约 557 MB，验证只下载开头少量分片）。如不准备使用 P2P，请不要运行这一步。
+- 单次约 1–4 分钟（取决于节点发现速度）。某个候选在 60 秒内没取到种子元数据时，脚本会自动换下一个候选，最多 3 个。
+- 成功标准：18 项检查全部通过。产物在 `artifacts\screenshots`：21 张界面截图、`smoke-report.json`，以及 `16-player-live.png`（真实窗口抓屏，能看到 mpv 正在播放的画面）。
+- 上一次验证结果见 [smoke-report.json](artifacts/screenshots/smoke-report.json)；截图的说明见下面「截图」。
+
+另有独立的 torrent 流探测工具：`windows\tools\TorrentProbe`（`dotnet run --project tools\TorrentProbe -- "<magnet>" <cache> 90`），用于单独验证 MonoTorrent 元数据 + Range 服务器。
 
 ### 重新抓取演示素材
 
-```powershell
-python .\tools\fetch_media.py
-```
+`python .\tools\fetch_media.py`：从 Cinemeta / Metahub 下载 15 条本地精选片单的海报与背景，下载 Sintel 预告片，并从仓库已有的 wordmark / Android 图标生成应用图标。需要 Pillow 和网络。
 
-需要 Pillow 和网络。会从 Cinemeta / Metahub 下载海报与背景图，下载 Blender 的 Sintel 预告片，并从仓库现有的 wordmark / Android 图标生成应用图标。
-
-## 验证结果
-
-最近一次 `run-smoke.ps1`（2026-12-26，Windows 10 22H2 x64 / 19045 / 200% DPI）：
-
-| 检查 | 结果 |
-| --- | --- |
-| 搜索「沙丘」 | 命中唯一作品 `dune-part-two` |
-| 电影 + 科幻筛选 | 7 部，全部是电影且包含科幻 |
-| 搜索无结果 | 空状态，0 部 |
-| 详情页加载《星际穿越》 | 通过 |
-| 画质优先 | `magnet-4k → aliyun-4k → quark-4k → aliyun-1080p → magnet-1080p → quark-1080p` |
-| 收藏并持久化 | `favorites=["interstellar"]` |
-| 做种数优先 | 两个磁力候选排在最前（`magnet-1080p` 242 做种、`magnet-4k` 122 做种） |
-| 本地演示片段播放 | `state=Playing`，视频宽 1280，时长 52.2 秒 |
-| 播放记录写入历史 | 1 条：`interstellar` / `magnet-4k` |
-| 设置开关写入本机偏好 | `HardwareDecoding true → false` |
-
-共 **10/10 项通过**，完整记录见 [smoke-report.json](artifacts/screenshots/smoke-report.json)。
-
-关于截图：除播放页外，截图由应用内 `RenderTargetBitmap` 生成（2070×1362）。`RenderTargetBitmap` 抓不到 `MediaPlayerElement` 的视频表面，因此 `10-player.png` / `10-player-live.png` 是通过 `tools/capture-live-window.ps1` 抓取的真实窗口像素（DWM 可见边界，2074×1365）。冒烟通过 UI 线程调用真实的页面逻辑与导航入口，没有做外部鼠标/键盘自动化。
-
-## 原型边界
-
-| 模块 | 这一版 | 完整版目标 |
-| --- | --- | --- |
-| 发现 / 搜索 / 详情 / 收藏 / 历史 / 设置 | 已实现 | 保持一致 |
-| 片单 | 内置 15 条中文演示数据、本地图片 | 实时目录、元数据与图片缓存 |
-| 片源 | `DemoSourceCatalog` 按模板生成 6 条/部 | 阿里 / 夸克 / 磁力真实适配器 |
-| 播放 | WinUI `MediaPlayerElement` + 本地 MP4 | libmpv（D3D11VA、libass、HDR）+ FFmpeg |
-| 匹配 / 字幕 | 无 | matcher613 ONNX + Silero VAD 字幕对齐（从 Python 移植） |
-| 磁力 | 无 | libtorrent |
-| 公开搜索 | 无 | PanSou Go（DLL 或子进程） |
-| 网盘授权 / 转存 | 设置页只做占位 | WebView2 登录 + DPAPI / Credential Manager + 各网盘 adapter |
-| 本机媒体中转 | 无 | Kestrel，仅 127.0.0.1，带随机令牌 |
-| 存储 | 本地 JSON | SQLite |
-| 安装 / 更新 | 便携目录 + zip | 签名安装包 + 自动更新 |
-
-**所有片源都会播放同一段开源预告片**，片源名、体积、做种数都是演示数据。没有网盘登录、转存、真实查源、实际下载或字幕对齐。设置里的「硬件加速解码」「自动匹配字幕」只会保存偏好。
-
-下一步建议按这个顺序推进：
-
-1. **libmpv 播放内核** —— 替换目前的 `MediaPlayerElement`，验证嵌入渲染、硬解、音轨 / 字幕切换。
-2. **真实数据层** —— Cinemeta / TMDB 元数据目录与搜索，再接真实的网盘与磁力候选。
-3. **云盘授权与本地中转** —— WebView2 登录、令牌安全存储、Range 转发。
-4. **匹配与字幕对齐** —— 移植现有 matcher613 / Silero VAD 逻辑，建立与 Android 版的对照用例。
-5. **发布** —— 签名、MSIX / 安装器、自动更新与崩溃报告。
-
-## 项目结构
+## 实现结构
 
 ```text
 windows/
 ├─ CloudTv.Desktop/
-│  ├─ App.xaml(.cs)            应用入口、全局样式与主题
-│  ├─ MainWindow.xaml(.cs)     自绘标题栏、侧边导航、窗口尺寸与标题栏配色
-│  ├─ Controls/MediaCard.*     海报卡片
-│  ├─ Models/                  MediaItem、SourceCandidate、AppState 等
-│  ├─ Pages/                   Home / Search / Detail / Player / Favorites / History / Settings
-│  ├─ Services/                Catalog、LocalStore、DemoSourceCatalog、SmokeRunner
-│  └─ Assets/                  catalog.json、海报 / 背景图、wordmark、app.ico、Sintel 预告片
-├─ tools/
-│  ├─ fetch_media.py           重新抓取演示素材
-│  ├─ run-smoke.ps1            自动走完整流程并校验 smoke-report.json
-│  └─ capture-live-window.ps1  抓取真实窗口像素（播放页用）
-├─ artifacts/
-│  ├─ preview.jpg
-│  └─ screenshots/             界面截图、真实播放窗口截图、smoke-report.json
+│  ├─ App.xaml(.cs)              入口、主题、数据目录、在线缓存、冒烟入口
+│  ├─ MainWindow.xaml(.cs)       自绘标题栏、导航、窗口尺寸
+│  ├─ Controls/MediaCard.*       海报卡片
+│  ├─ Models/                    MediaItem、SourceCandidate、HistoryRecord、请求记录
+│  ├─ Pages/                     Home / Search / Detail / Player / Favorites / History / Settings
+│  ├─ Services/
+│  │  ├─ Catalog.cs              本地精选片单 + 已缓存的在线条目
+│  │  ├─ LocalStore.cs           state.json（收藏 / 历史 / 设置）
+│  │  ├─ OnlineCatalog.cs        TMDB 中文 + Cinemeta：搜索、详情、在线缓存
+│  │  ├─ SourceSearchService.cs  Torrentio + Knaben：过滤 / 去重 / 标签 / 排序
+│  │  ├─ TorrentStreamService.cs MonoTorrent：元数据、选文件、优先级、会话
+│  │  ├─ RangeHttpServer.cs      带随机令牌的 127.0.0.1 Range 流服务器
+│  │  ├─ MpvRuntime.cs           首次播放时解压内置 mpv 运行时
+│  │  ├─ MpvPlaybackSession.cs   子窗口（--wid）+ mpv 进程管理 + 控制
+│  │  ├─ MpvIpcClient.cs         mpv JSON IPC（时间、暂停、seek）
+│  │  ├─ SmokeRunner.cs          18 项真实端到端检查与截图
+│  │  └─ TorrentDiagnostics.cs   --torrent-test 开发诊断
+│  └─ Assets/
+│     ├─ Data/catalog.json       15 条本地精选（中文标题 / 简介 / 演职员）
+│     ├─ Media/                  海报、背景、Sintel 预告片
+│     └─ mpv/mpv-runtime.zip     mpv.exe + d3dcompiler_43.dll + 许可文件
+├─ tools/                        run-smoke / capture-live-window / TorrentProbe / fetch_media
+├─ artifacts/                    preview.jpg、screenshots/
 ├─ build.ps1
 └─ README.md
 ```
 
-关键文件：
+### 播放链路
 
-- 片单数据：`CloudTv.Desktop/Assets/Data/catalog.json`（新增作品时填 IMDb id，海报路径为 `Assets/Media/{imdbId}-poster.jpg` 与 `-backdrop.jpg`）。
-- 演示片源模板：`CloudTv.Desktop/Services/DemoSourceCatalog.cs`。
-- 本地状态：`CloudTv.Desktop/Services/LocalStore.cs`。
-- 自动验证与截图：`CloudTv.Desktop/Services/SmokeRunner.cs`、`tools/run-smoke.ps1`。
+1. 详情页选中候选后，把 `MediaItem + SourceCandidate + 季/集` 交给 `PlayerPage`。
+2. `TorrentStreamService` 用 MonoTorrent 添加磁力（`AddStreamingAsync`），等待 metadata（最长 60 秒）。进度阶段会实时上报到播放页加载层。
+3. 从 metadata 中选文件：优先 Torrentio 的 `fileIdx`，其次对剧集按 `SxxExx` 匹配文件名，最后才取最大视频文件；仅该文件设为 `High`，其余 `DoNotDownload`。
+4. `StreamProvider.CreateStreamAsync` 得到可随机读取的流；`RangeHttpServer` 用本机 TcpListener 提供带 token 的 Range HTTP（不会依赖 HttpListener 的 URL ACL）。
+5. `MpvPlaybackSession` 创建 Win32 子窗口放在 `VideoHost` 的位置，以 `--wid=<hwnd>` 启动内置 mpv 并连接 `--input-ipc-server` 命名管道。界面每 500ms 通过 IPC 读 `time-pos / duration / pause / eof-reached`，并显示 torrent 的连接数 / 下载速率 / 缓存进度。
+6. 离开播放页会取消加载、停止 torrent、关闭 mpv 子窗口、移除 TorrentManager。
+
+### 本机数据
+
+正常运行时所有状态在 `%LOCALAPPDATA%\CloudTV\`：
+
+| 路径 | 内容 |
+| --- | --- |
+| `state.json` | 收藏、历史、设置 |
+| `online-cache.json` | 打开过的在线条目元数据（最多约 120 条） |
+| `mpv\` | 首次播放解压出的 mpv.exe 等 |
+| `torrents\<infohash>\` | 已下载 / 缓存的种子文件（**不会自动清理**，可手动删除） |
+| `.engine\`、`logs\` | MonoTorrent 工作目录、mpv 日志 |
+
+如果 `%LOCALAPPDATA%\CloudTV` 不可写，会回退到 exe 旁的 `profile\`。冒烟使用同目录的 `smoke-profile\`。
+
+## 验证结果
+
+最近一次 `run-smoke.ps1`（2026-12-26，Windows 10 22H2 x64 / 19045 / 200% DPI）**18/18 项通过**，21 张截图：
+
+- 本地「沙丘」搜索；TMDB 中文在线搜索「沙丘」（19 条在线结果）、「教父」（找到 `tt0068646`）；本地科幻筛选 7 部；空结果状态。
+- 在线「教父」详情（中文标题、简介、海报）；真实磁力搜索 24 条候选；《星际穿越》真实磁力 24 条候选；默认按做种数排序；切到画质优先后 `topScore=84`；收藏持久化。
+- 剧集 S01E01 真实片源 24 条候选。
+- 在线搜索到开放影片 Sintel（`tt1727587`）；真实免费磁力搜索 24 条；通过 **mpv 显示首帧**（本次自动换到第 3 个候选后成功）；mpv 报告有效时长约 888 秒；播放位置前进到约 8 秒；历史写入 1 条（显示为 `720P 蓝光 H.264`、136 MB，来源 Torrentio）；设置开关写入偏好。
+- 完整数据（包括实际哈希、文件、检查明细）以 [smoke-report.json](artifacts/screenshots/smoke-report.json) 为准。
+
+最终 `windows/dist/CloudTV-win-x64.zip` 解压后也独立跑过同一套冒烟：**18/18 通过**（Sintel 首个候选即成功，播放位置到 8.4 秒）。
+
+### 截图
+
+- 除播放页外，截图由应用内 `RenderTargetBitmap` 生成（2070×1362）。
+- `RenderTargetBitmap` 不含 `--wid` 的 mpv 视频表面，因此 `16-player.png` 是 `tools/capture-live-window.ps1` 抓到的真实窗口像素（DWM 可见边界，2074×1365），`16-player-live.png` 是同一张原始抓屏。截图里同时可见 Sintel 的雪山画面、播放时间、暂停按钮与 P2P 连接 / 速度 / 缓存状态。
+- 冒烟在 UI 线程调用真实的页面逻辑与导航入口，没有外部鼠标 / 键盘自动化。实际鼠标操作未单独回归。
+
+## 边界与注意事项
+
+| 模块 | 0.2.0 状态 |
+| --- | --- |
+| 发现 / 搜索 / 详情 / 选源 / 播放 / 收藏 / 历史 / 设置 | 已实现（真实链路） |
+| TMDB 中文搜索、在线详情 | 已接（第三方公开 addon） |
+| 免费磁力搜索 | 已接：Torrentio + Knaben 公开索引 |
+| 播放 | 已接：MonoTorrent 3.0.2 + mpv（嵌入式，`--wid`） |
+| 网盘（阿里云盘 / 夸克）授权、转存、本机中转 | **未接入** |
+| 自动字幕对齐、外挂字幕、音轨 / 字幕切换 UI | **未接入**（内封字幕由 mpv 默认规则显示；音轨跟随默认选择） |
+| 云同步、多用户、远程控制 | 未做 |
+| 自动更新、签名安装包 | 未做（便携 zip） |
+
+几点真实世界的提醒：
+
+- 公开磁力索引的可用性、做种数量和下载速度不由本应用控制；有些候选会取不到 metadata 或很慢。失败时点「重试」或「换一个片源」，`run-smoke.ps1` 会自动最多尝试 3 个候选。首次 metadata 等待上限是 60 秒。
+- 你通过 BitTorrent 直接与其它节点交换数据，会暴露你的 IP；请只访问你有权访问的内容。
+- Torrentio、Knaben、TMDB addon 都是第三方服务，可能限流、变更或不可用。在线搜索的结果随第三方的索引变化。
+- 下载缓存不会自动清理；在 `%LOCALAPPDATA%\CloudTV\torrents`（或回退的 `profile\torrents`）下，自己删掉对应目录即可；`online-cache.json` / `state.json` 也可以直接删掉重置。
+- 目前只验证 x64 Windows 10 22H2。没有在 Windows 11、ARM64、HDR 显示链路上验证。
+
+下一步优先级：网盘授权与本机中转 → 字幕 / 音轨选择与自动对齐 → 缓存清理与下载管理 → 签名安装包和更新。
+
+## 开发小工具
+
+- `CloudTv.exe --torrent-test "<magnet>" "<log-file>"`：在应用进程内跑一次真实的 TorrentStreamService 会话并写日志，用于隔离是否 MonoTorrent / 网络问题；不会打开播放器窗口（会创建主窗口）。
+- `tools\TorrentProbe`：独立控制台 probe，验证 MonoTorrent 元数据 + HTTP Range 读取；与应用的引擎设置保持一致。
+- `tools\capture-live-window.ps1`：抓一个窗口的可见像素；`run-smoke.ps1` 用它生成播放页实景截图。
+- `--smoke <dir>`：冒烟的入口；不要手动并发运行两个 smoke（会共用固定的 `smoke-profile`）。
 
 ## 素材与许可
 
-- 海报、背景图与元数据来自 Cinemeta / Metahub（同 Android 版使用的公开元数据来源）；图片版权归原权利人，仅用于原型演示，不在代码许可范围内。中文简介为演示用整理文案。
-- 演示片段为 Blender Foundation 的 *Sintel* Trailer，**CC BY 3.0**（<https://durian.blender.org/> · <https://creativecommons.org/licenses/by/3.0/>）；播放页底部有署名。
-- 应用图标来自仓库现有的 Android 启动图标；wordmark 来自仓库的 `web/wordmark.png`。
-- 代码沿用仓库的 GPL-3.0 许可。
+- 本地 15 条精选的元数据与图片来自 Cinemeta / Metahub；图片版权归原权利人，仅用于演示，不在代码许可范围内。在线条目的标题、简介、海报来自 TMDB 中文 addon。
+- 本地预览用 Sintel 预告片与端到端验证用的 Sintel 正片 torrent 均为 Blender Foundation 的 *Sintel*，**CC BY 3.0**（<https://durian.blender.org/> · <https://creativecommons.org/licenses/by/3.0/>）。
+- **MonoTorrent 3.0.2**（MIT）—— torrent 元数据与流式下载引擎。
+- **mpv** Windows x86_64 build `20261210-git-afd386480c`（<https://github.com/shinchiro/mpv-winbuild-cmake>），GPLv2+；`mpv-runtime.zip` 内含 `LICENSE-mpv.txt` / `LICENSE-mpv-GPL.txt`，其中 `d3dcompiler_43.dll` 来自同一 mpv 归档。
+- 应用图标来自仓库现有的 Android 启动图标；wordmark 来自仓库的 `web/wordmark.png`；代码沿用仓库的 GPL-3.0 许可。

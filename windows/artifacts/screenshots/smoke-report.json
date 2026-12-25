@@ -1,7 +1,7 @@
 {
-  "app": "CloudTV for Windows prototype 0.1.0",
-  "startedAt": "2026-12-26T02:01:34.2629370+08:00",
-  "completedAt": "2026-12-26T02:01:57.1937905+08:00",
+  "app": "CloudTV for Windows 0.2.0",
+  "startedAt": "2026-12-26T02:58:13.9304781+08:00",
+  "completedAt": "2026-12-26T03:01:24.3350716+08:00",
   "catalog": {
     "items": 15,
     "movies": 11,
@@ -10,29 +10,49 @@
   },
   "checks": [
     {
-      "Name": "搜索「沙丘」命中唯一作品",
+      "Name": "本地搜索「沙丘」命中唯一作品",
       "Pass": true,
       "Detail": "dune-part-two"
     },
     {
-      "Name": "电影 + 科幻 过滤",
+      "Name": "TMDB 中文在线搜索「沙丘」有结果",
       "Pass": true,
-      "Detail": "7 results: interstellar,inception,dune-part-two,wandering-earth-2,blade-runner-2049,mad-max-fury-road,the-matrix"
+      "Detail": "online=19"
     },
     {
-      "Name": "搜索空结果状态",
+      "Name": "在线搜索「教父」找到有 IMDb 编号的条目",
       "Pass": true,
-      "Detail": "0 results"
+      "Detail": "tt0068646 · 教父"
     },
     {
-      "Name": "详情页加载《星际穿越》",
+      "Name": "本地电影 + 科幻筛选",
       "Pass": true,
-      "Detail": "ok"
+      "Detail": "7 results"
     },
     {
-      "Name": "画质优先：首个候选为 magnet-4k",
+      "Name": "搜索空结果状态（本地与在线均为空）",
       "Pass": true,
-      "Detail": "magnet-4k,aliyun-4k,quark-4k,aliyun-1080p,magnet-1080p,quark-1080p"
+      "Detail": "online=0"
+    },
+    {
+      "Name": "在线详情加载中文元数据",
+      "Pass": true,
+      "Detail": "教父"
+    },
+    {
+      "Name": "在线条目（教父）的真实免费磁力搜索有结果",
+      "Pass": true,
+      "Detail": "sources=24, error=none"
+    },
+    {
+      "Name": "《星际穿越》真实免费磁力搜索有结果",
+      "Pass": true,
+      "Detail": "sources=24, error=none"
+    },
+    {
+      "Name": "片源默认按做种数从高到低排序",
+      "Pass": true,
+      "Detail": "top=1305 · Interstellar (2014) (2014) 1080p BrRip x264 - YIFY"
     },
     {
       "Name": "收藏《星际穿越》并持久化",
@@ -40,17 +60,37 @@
       "Detail": "favorites=[interstellar]"
     },
     {
-      "Name": "做种数优先：两个磁力候选排在网盘候选之前",
+      "Name": "片源可切换为「画质优先」",
       "Pass": true,
-      "Detail": "magnet-1080p,magnet-4k,aliyun-4k,quark-4k,aliyun-1080p,quark-1080p"
+      "Detail": "topScore=84"
     },
     {
-      "Name": "演示片段进入 Playing",
+      "Name": "剧集 S01E01 真实免费磁力搜索有结果",
       "Pass": true,
-      "Detail": "state=Playing videoWidth=1280 position=0.2s"
+      "Detail": "sources=24, error=none"
     },
     {
-      "Name": "播放记录写入历史",
+      "Name": "在线搜索找到开放影片 Sintel（tt1727587）",
+      "Pass": true,
+      "Detail": "tt1727587 · 寻龙记"
+    },
+    {
+      "Name": "Sintel 真实免费磁力搜索有结果",
+      "Pass": true,
+      "Detail": "sources=24, error=none"
+    },
+    {
+      "Name": "Sintel 真实磁力片源通过 mpv 播出首帧",
+      "Pass": true,
+      "Detail": "playing pos=0.3s duration=888.0s · attempts=3"
+    },
+    {
+      "Name": "mpv 返回有效时长与播放进度",
+      "Pass": true,
+      "Detail": "position=7.9s duration=888.0s"
+    },
+    {
+      "Name": "真实播放写入历史记录",
       "Pass": true,
       "Detail": "history=1"
     },
@@ -63,35 +103,41 @@
   "screenshots": [
     "01-home.png",
     "02-home-catalogue.png",
-    "15-empty-favorites.png",
-    "16-empty-history.png",
-    "03-search-dune.png",
-    "04-search-filter.png",
-    "05-search-empty.png",
-    "06-detail-top.png",
-    "07-detail-sources.png",
-    "08-detail-favorited.png",
-    "09-detail-seeders.png",
-    "10-player.png",
-    "11-favorites.png",
-    "12-history.png",
-    "13-settings.png",
-    "14-settings-more.png",
-    "17-home-personalized.png"
+    "03-empty-favorites.png",
+    "04-empty-history.png",
+    "05-search-dune.png",
+    "06-search-online.png",
+    "07-search-filter.png",
+    "08-search-empty.png",
+    "09-online-detail.png",
+    "10-online-detail-sources.png",
+    "11-detail-top.png",
+    "12-detail-sources.png",
+    "13-detail-favorited.png",
+    "14-detail-quality-sort.png",
+    "15-series-detail.png",
+    "16-player.png",
+    "17-favorites.png",
+    "18-history.png",
+    "19-settings.png",
+    "20-settings-more.png",
+    "21-home-personalized.png"
   ],
-  "player": {
-    "state": "Playing",
-    "videoWidth": 1280,
-    "positionSeconds": 0.15
-  },
+  "player": "playing pos=0.3s duration=888.0s",
+  "error": null,
   "favorites": [
     "interstellar"
   ],
   "history": [
     {
-      "MediaId": "interstellar",
-      "SourceId": "magnet-4k",
-      "watchedAt": "2026-12-26T02:01:46.3697789+08:00"
+      "MediaId": "tt1727587",
+      "SourceId": "a779fa758f2229586eebc2e5960eb32fe5659596-0",
+      "SourceLabel": "720P 蓝光 H.264 · 136 MB",
+      "ProviderName": "免费磁力",
+      "SizeText": "136 MB",
+      "Season": 0,
+      "Episode": 0,
+      "watchedAt": "2026-12-26T03:00:59.8417974+08:00"
     }
   ],
   "passed": true

@@ -228,8 +228,8 @@
                             TextWrapping="Wrap"
                             LineHeight="24" />
 
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <TextBlock Text="主演" FontSize="12.5" Foreground="{StaticResource TextTertiaryBrush}" />
+                        <StackPanel x:Name="CreditRow" Orientation="Horizontal" Spacing="8">
+                            <TextBlock x:Name="CreditLabel" Text="主演" FontSize="12.5" Foreground="{StaticResource TextTertiaryBrush}" />
                             <TextBlock
                                 x:Name="CastText"
                                 FontSize="13"
@@ -336,11 +336,66 @@
                                 Width="146"
                                 SelectionChanged="SortCombo_SelectionChanged"
                                 AutomationProperties.Name="片源排序">
-                                <ComboBoxItem Content="画质优先" />
                                 <ComboBoxItem Content="做种数优先" />
+                                <ComboBoxItem Content="画质优先" />
                             </ComboBox>
                         </StackPanel>
                     </Grid>
+
+                    <StackPanel
+                        x:Name="EpisodeSelector"
+                        Orientation="Horizontal"
+                        Spacing="8"
+                        Visibility="Collapsed">
+                        <TextBlock
+                            Text="剧集"
+                            FontSize="12.5"
+                            Foreground="{StaticResource TextTertiaryBrush}"
+                            VerticalAlignment="Center" />
+                        <ComboBox
+                            x:Name="SeasonBox"
+                            Width="110"
+                            SelectionChanged="EpisodeBox_SelectionChanged"
+                            AutomationProperties.Name="季" />
+                        <ComboBox
+                            x:Name="EpisodeBox"
+                            Width="110"
+                            SelectionChanged="EpisodeBox_SelectionChanged"
+                            AutomationProperties.Name="集" />
+                    </StackPanel>
+
+                    <StackPanel
+                        x:Name="SourceLoadingPanel"
+                        Orientation="Horizontal"
+                        Spacing="9"
+                        Visibility="Collapsed">
+                        <ProgressRing
+                            IsActive="True"
+                            Width="18"
+                            Height="18"
+                            Foreground="{StaticResource AccentBrush}" />
+                        <TextBlock
+                            x:Name="SourceStatusText"
+                            Text="正在搜索真实片源…"
+                            FontSize="12.5"
+                            Foreground="{StaticResource TextSecondaryBrush}"
+                            VerticalAlignment="Center" />
+                    </StackPanel>
+
+                    <TextBlock
+                        x:Name="SourceErrorText"
+                        Visibility="Collapsed"
+                        FontSize="12.5"
+                        Foreground="{StaticResource DangerBrush}"
+                        TextWrapping="Wrap" />
+
+                    <TextBlock
+                        x:Name="SourceEmptyText"
+                        Visibility="Collapsed"
+                        FontSize="13"
+                        Foreground="{StaticResource TextSecondaryBrush}"
+                        TextWrapping="Wrap"
+                        Text="没有找到匹配的片源。可以换一季 / 一集，或稍后再试。" />
 
                     <ItemsRepeater
                         x:Name="SourceRepeater"
@@ -361,7 +416,7 @@
                                 VerticalAlignment="Top"
                                 Margin="0,1,0,0" />
                             <TextBlock
-                                Text="原型演示：以上片源、体积与做种数均为内置样例，尚未接入真实的网盘授权、转存和磁力搜索。选择任一候选都会播放本地演示片段。"
+                                Text="免费磁力：以上候选来自 Torrentio 与 Knaben 的公开索引，选择后会通过 P2P 边下边播（MonoTorrent + mpv）。做种数与文件信息来自索引，可能随时间变化。请只访问你有权使用的内容；网盘片源与字幕对齐尚未接入。"
                                 FontSize="12.5"
                                 Foreground="{StaticResource TextSecondaryBrush}"
                                 TextWrapping="Wrap"

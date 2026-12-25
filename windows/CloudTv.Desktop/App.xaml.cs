@@ -8,6 +8,8 @@ public partial class App : Application
     public static MainWindow Shell { get; private set; } = null!;
     public static Catalog Catalog { get; private set; } = null!;
     public static LocalStore Store { get; private set; } = null!;
+    public static OnlineCatalog Online { get; private set; } = null!;
+    public static string StorageRoot { get; private set; } = null!;
     public static bool IsSmoke { get; private set; }
     public static string? SmokeOutput { get; private set; }
 
@@ -56,34 +58,50 @@ public partial class App : Application
         var fallbackProfile = Path.Combine(AppContext.BaseDirectory, IsSmoke ? "smoke-profile" : "profile");
         if (IsSmoke)
         {
-            try { File.Delete(Path.Combine(profileDirectory, "state.json")); } catch { /* first run */ }
-            try
-            {
-                if (Directory.Exists(fallbackProfile))
-                {
-                    Directory.Delete(fallbackProfile, recursive: true);
-                }
-            }
-            catch
-            {
-                // A stale smoke profile is harmless; the new run overwrites it.
-            }
+            ResetSmokeProfile(profileDirectory);
+            ResetSmokeProfile(fallbackProfile);
         }
 
         Catalog = Catalog.Load();
+        string storageRoot;
         try
         {
-            Store = new LocalStore(profileDirectory);
+            Directory.CreateDirectory(profileDirectory);
+            storageRoot = profileDirectory;
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
             Log("Profile directory unavailable, using a local fallback: " + ex.Message);
-            Store = new LocalStore(fallbackProfile);
+            Directory.CreateDirectory(fallbackProfile);
+            storageRoot = fallbackProfile;
         }
 
+        StorageRoot = storageRoot;
+        Store = new LocalStore(storageRoot);
+        Online = new OnlineCatalog(Catalog, Path.Combine(storageRoot, "online-cache.json"));
         Log("Catalog and store loaded");
 
+        var torrentTestIndex = Array.IndexOf(commandLine, "--torrent-test");
+        if (torrentTestIndex >= 0 && torrentTestIndex + 2 < commandLine.Length)
+        {
+            var magnet = commandLine[torrentTestIndex + 1];
+            var logPath = commandLine[torrentTestIndex + 2];
+            Shell = new MainWindow();
+            Shell.Activate();
+            Shell.Navigate("home");
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(2500);
+                await TorrentDiagnostics.RunAsync(magnet, logPath);
+            });
+            return;
+        }
+
         Shell = new MainWindow();
+        Shell.Closed += (_, _) =>
+        {
+            try { TorrentStreamService.Shared.DisposeAsync().AsTask().Wait(1500); } catch { }
+        };
         Log("MainWindow constructed");
         Shell.Activate();
         Log("Window activated");
@@ -93,6 +111,39 @@ public partial class App : Application
         if (IsSmoke && SmokeOutput is not null)
         {
             _ = RunSmokeAsync();
+        }
+    }
+
+    private static void ResetSmokeProfile(string directory)
+    {
+        try
+        {
+            if (!Directory.Exists(directory))
+            {
+                return;
+            }
+
+            foreach (var file in new[] { "state.json", "state.json.tmp", "online-cache.json", "online-cache.json.tmp" })
+            {
+                var path = Path.Combine(directory, file);
+                if (File.Exists(path))
+                {
+                    File.Delete(path);
+                }
+            }
+
+            foreach (var folder in new[] { "torrents", ".engine" })
+            {
+                var path = Path.Combine(directory, folder);
+                if (Directory.Exists(path))
+                {
+                    Directory.Delete(path, recursive: true);
+                }
+            }
+        }
+        catch
+        {
+            // A stale smoke profile is harmless; the new run overwrites it.
         }
     }
 

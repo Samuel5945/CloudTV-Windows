@@ -292,7 +292,7 @@
                 </StackPanel>
 
                 <TextBlock
-                    Text="本地演示片单 · 元数据与图片来自 Cinemeta / Metahub"
+                    Text="本地精选片单 + TMDB 中文在线搜索 · 图片来自 TMDB / Cinemeta"
                     FontSize="11"
                     Foreground="{StaticResource TextTertiaryBrush}"
                     HorizontalAlignment="Center"

@@ -37,15 +37,10 @@ public sealed class LocalStore
         return State.Favorites.Contains(id, StringComparer.OrdinalIgnoreCase);
     }
 
-    public void RecordPlayback(string mediaId, string sourceId)
+    public void RecordPlayback(HistoryRecord entry)
     {
-        State.History.RemoveAll(record => record.MediaId.Equals(mediaId, StringComparison.OrdinalIgnoreCase));
-        State.History.Insert(0, new HistoryRecord
-        {
-            MediaId = mediaId,
-            SourceId = sourceId,
-            WatchedAt = DateTimeOffset.Now,
-        });
+        State.History.RemoveAll(record => record.MediaId.Equals(entry.MediaId, StringComparison.OrdinalIgnoreCase));
+        State.History.Insert(0, entry);
         if (State.History.Count > 30)
         {
             State.History.RemoveRange(30, State.History.Count - 30);

@@ -1,5 +1,4 @@
 using CloudTv.Desktop.Models;
-using CloudTv.Desktop.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
@@ -13,27 +12,33 @@ public sealed partial class HistoryPage : Page
         InitializeComponent();
     }
 
-    protected override void OnNavigatedTo(NavigationEventArgs e)
+    protected override async void OnNavigatedTo(NavigationEventArgs e)
     {
         base.OnNavigatedTo(e);
-        Refresh();
+        await RefreshAsync();
     }
 
-    private void Refresh()
+    private async Task RefreshAsync()
     {
         var entries = new List<HistoryEntry>();
-        foreach (var record in App.Store.State.History)
+        foreach (var record in App.Store.State.History.ToList())
         {
             var media = App.Catalog.Find(record.MediaId);
-            var source = media is null ? null : DemoSourceCatalog.Find(media, record.SourceId);
-            if (media is not null && source is not null)
+            if (media is null)
             {
-                entries.Add(new HistoryEntry
+                try
                 {
-                    Media = media,
-                    Source = source,
-                    WatchedAt = record.WatchedAt,
-                });
+                    media = await App.Online.GetDetailsAsync(record.MediaId);
+                }
+                catch
+                {
+                    // Offline: keep going with the other entries.
+                }
+            }
+
+            if (media is not null)
+            {
+                entries.Add(new HistoryEntry { Media = media, Record = record });
             }
         }
 
@@ -49,7 +54,7 @@ public sealed partial class HistoryPage : Page
     {
         if (sender is FrameworkElement { Tag: HistoryEntry entry })
         {
-            App.Shell.Navigate("player", new PlaybackRequest(entry.Media.Id, entry.Source.Id));
+            App.Shell.Navigate("detail", entry.Media.Id);
         }
     }
 
@@ -73,7 +78,7 @@ public sealed partial class HistoryPage : Page
         if (result == ContentDialogResult.Primary)
         {
             App.Store.ClearHistory();
-            Refresh();
+            await RefreshAsync();
         }
     }
 

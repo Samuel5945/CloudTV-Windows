@@ -1,6 +1,6 @@
 param(
     [string]$Output = (Join-Path $PSScriptRoot '..\artifacts\screenshots'),
-    [int]$TimeoutSeconds = 120
+    [int]$TimeoutSeconds = 900
 )
 
 $ErrorActionPreference = 'Stop'
@@ -32,13 +32,13 @@ $liveCaptured = $false
 while ((Get-Process -Id $processId -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) {
     Start-Sleep -Milliseconds 200
     if (-not $liveCaptured -and (Test-Path $log)) {
-        if (Select-String -Path $log -SimpleMatch 'Captured 10-player.png' -Quiet) {
+        if (Select-String -Path $log -SimpleMatch 'Captured 16-player.png' -Quiet) {
             # The in-app renderer cannot see the video surface. Grab the real
             # window pixels during the short hold that follows that capture.
             Start-Sleep -Milliseconds 500
             & (Join-Path $PSScriptRoot 'capture-live-window.ps1') `
                 -ProcessId $processId `
-                -Output (Join-Path $outputPath '10-player-live.png')
+                -Output (Join-Path $outputPath '16-player-live.png')
             $liveCaptured = $true
         }
     }
@@ -56,9 +56,9 @@ if (-not (Test-Path $reportPath)) {
 
 # The live window capture is the canonical player screenshot; the in-app
 # RenderTargetBitmap version cannot contain the hardware video surface.
-$livePath = Join-Path $outputPath '10-player-live.png'
+$livePath = Join-Path $outputPath '16-player-live.png'
 if (Test-Path $livePath) {
-    Copy-Item $livePath (Join-Path $outputPath '10-player.png') -Force
+    Copy-Item $livePath (Join-Path $outputPath '16-player.png') -Force
 }
 
 $report = Get-Content $reportPath -Raw -Encoding UTF8 | ConvertFrom-Json
