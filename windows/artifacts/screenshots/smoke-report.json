@@ -1,7 +1,7 @@
 {
   "app": "CloudTV for Windows 0.7.0",
-  "startedAt": "2026-12-26T04:43:36.8908990+08:00",
-  "completedAt": "2026-12-26T04:46:27.2558611+08:00",
+  "startedAt": "2026-12-26T05:28:54.3324616+08:00",
+  "completedAt": "2026-12-26T05:34:37.3009095+08:00",
   "catalog": {
     "items": 15,
     "movies": 11,
@@ -92,12 +92,12 @@
     {
       "Name": "Sintel 真实磁力片源通过 mpv 播出首帧",
       "Pass": true,
-      "Detail": "playing pos=0.1s duration=889.1s · attempts=1"
+      "Detail": "playing pos=0.3s duration=888.0s · attempts=3"
     },
     {
       "Name": "外挂字幕已加载并选中",
       "Pass": true,
-      "Detail": "tracks=12, selected=True, added=True"
+      "Detail": "tracks=1, selected=True, added=True"
     },
     {
       "Name": "音轨列表可读取",
@@ -122,7 +122,7 @@
     {
       "Name": "mpv 返回有效时长与播放进度",
       "Pass": true,
-      "Detail": "position=9.8s duration=889.1s"
+      "Detail": "position=9.9s duration=888.0s"
     },
     {
       "Name": "真实播放写入历史记录",
@@ -142,7 +142,7 @@
     {
       "Name": "关闭夸克网盘分享后不再返回夸克链接",
       "Pass": true,
-      "Detail": "count=1, providers=[aliyun]"
+      "Detail": "count=4, providers=[aliyun,baidu]"
     },
     {
       "Name": "阿里云盘分享可匿名解析出真实视频文件",
@@ -175,7 +175,7 @@
     "20-settings-more.png",
     "21-home-personalized.png"
   ],
-  "player": "playing pos=0.1s duration=889.1s",
+  "player": "playing pos=0.3s duration=888.0s",
   "error": null,
   "favorites": [
     "interstellar"
@@ -183,13 +183,13 @@
   "history": [
     {
       "MediaId": "tt1727587",
-      "SourceId": "43f4001de4ab25d521c63684e2b69804193ed9d9",
-      "SourceLabel": "1080P · 557 MB",
+      "SourceId": "a779fa758f2229586eebc2e5960eb32fe5659596-0",
+      "SourceLabel": "720P 蓝光 H.264 · 136 MB",
       "ProviderName": "免费磁力",
-      "SizeText": "557 MB",
+      "SizeText": "136 MB",
       "Season": 0,
       "Episode": 0,
-      "watchedAt": "2026-12-26T04:44:34.5587891+08:00"
+      "watchedAt": "2026-12-26T05:33:26.0774160+08:00"
     }
   ],
   "passed": true

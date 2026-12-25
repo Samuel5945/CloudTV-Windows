@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
+using System.Text.RegularExpressions;
 using Windows.UI;
 
 namespace CloudTv.Desktop.Pages;
@@ -496,6 +497,88 @@ public sealed partial class DetailPage : Page
         {
             await LoadCloudFilesAsync(share);
         }
+    }
+
+    private async void ImportShare_Click(object sender, RoutedEventArgs e) => await ImportManualShareAsync();
+
+    private async void ManualShareBox_KeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+    {
+        if (e.Key == Windows.System.VirtualKey.Enter)
+        {
+            e.Handled = true;
+            await ImportManualShareAsync();
+        }
+    }
+
+    private async Task ImportManualShareAsync()
+    {
+        var text = ManualShareBox.Text.Trim();
+        if (text.Length == 0)
+        {
+            return;
+        }
+
+        var match = Regex.Match(text, @"https?://[^\s]+");
+        if (!match.Success)
+        {
+            ShowNotice("没有找到有效的分享链接。", InfoBarSeverity.Warning);
+            return;
+        }
+
+        var url = match.Value.TrimEnd('，', '。', '）', ')', ',', ';');
+        string provider;
+        if (url.Contains("pan.quark.cn", StringComparison.OrdinalIgnoreCase))
+        {
+            provider = "quark";
+        }
+        else if (url.Contains("alipan.com", StringComparison.OrdinalIgnoreCase) ||
+                 url.Contains("aliyundrive.com", StringComparison.OrdinalIgnoreCase))
+        {
+            provider = "aliyun";
+        }
+        else if (url.Contains("pan.baidu.com", StringComparison.OrdinalIgnoreCase) ||
+                 url.Contains("yun.baidu.com", StringComparison.OrdinalIgnoreCase))
+        {
+            provider = "baidu";
+        }
+        else
+        {
+            ShowNotice("目前只支持阿里云盘、夸克网盘和百度网盘的分享链接。", InfoBarSeverity.Warning);
+            return;
+        }
+
+        var password = string.Empty;
+        if (Uri.TryCreate(url, UriKind.Absolute, out var uri))
+        {
+            foreach (var pair in uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var parts = pair.Split('=', 2);
+                if (parts.Length == 2 &&
+                    (parts[0].Equals("pwd", StringComparison.OrdinalIgnoreCase) ||
+                     parts[0].Equals("passcode", StringComparison.OrdinalIgnoreCase)))
+                {
+                    password = Uri.UnescapeDataString(parts[1]);
+                }
+            }
+        }
+
+        if (password.Length == 0)
+        {
+            var passwordMatch = Regex.Match(text, @"(?:提取码|密码|访问码)\s*[:：=]?\s*([A-Za-z0-9]{4})");
+            if (passwordMatch.Success)
+            {
+                password = passwordMatch.Groups[1].Value;
+            }
+        }
+
+        ManualShareBox.Text = string.Empty;
+        await LoadCloudFilesAsync(new CloudShare
+        {
+            Provider = provider,
+            Url = url,
+            Password = password,
+            Note = "手动导入的分享",
+        });
     }
 
     private async void CloudShareFilePlay_Click(object sender, RoutedEventArgs e)
