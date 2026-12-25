@@ -42,9 +42,20 @@ public sealed partial class CloudLoginWindow : Window
         {
             StatusText.Text = "正在启动内嵌浏览器…";
             var dataFolder = Path.Combine(App.StorageRoot, "webview2");
-            Directory.CreateDirectory(dataFolder);
-            var environment = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateWithOptionsAsync(
-                null, dataFolder, null);
+            Microsoft.Web.WebView2.Core.CoreWebView2Environment environment;
+            try
+            {
+                Directory.CreateDirectory(dataFolder);
+                environment = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateWithOptionsAsync(
+                    null, dataFolder, null);
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+            {
+                dataFolder = Path.Combine(AppContext.BaseDirectory, "webview2-data");
+                Directory.CreateDirectory(dataFolder);
+                environment = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateWithOptionsAsync(
+                    null, dataFolder, null);
+            }
             await Browser.EnsureCoreWebView2Async(environment);
             Browser.CoreWebView2.Navigate(_provider == "quark" ? "https://pan.quark.cn/" : "https://pan.baidu.com/disk/main");
             StatusText.Text = "请在上面的网页里完成登录（可扫码），然后点「我已登录，保存会话」。";

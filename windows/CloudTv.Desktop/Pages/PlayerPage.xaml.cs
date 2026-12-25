@@ -31,6 +31,7 @@ public sealed partial class PlayerPage : Page
     private bool _settingTrackCombos;
     private bool _autoSubtitleTried;
     private double _subtitleDelay;
+    private IReadOnlyList<OnlineSubtitle> _onlineSubtitles = [];
 
     public PlayerPage()
     {
@@ -522,6 +523,101 @@ public sealed partial class PlayerPage : Page
         }
     }
 
+    private async void SearchOnlineSubtitlesButton_Click(object sender, RoutedEventArgs e)
+    {
+        var media = _request?.Media;
+        if (media is null)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(media.ImdbId))
+        {
+            OnlineSubtitleStatusText.Text = "这部影片没有 IMDb 编号，无法搜索在线字幕。";
+            OnlineSubtitleStatusText.Visibility = Visibility.Visible;
+            return;
+        }
+
+        SearchOnlineSubtitlesButton.IsEnabled = false;
+        OnlineSubtitleStatusText.Text = "正在搜索 OpenSubtitles 在线字幕…";
+        OnlineSubtitleStatusText.Visibility = Visibility.Visible;
+        OnlineSubtitleCombo.Visibility = Visibility.Collapsed;
+        LoadOnlineSubtitleButton.Visibility = Visibility.Collapsed;
+        try
+        {
+            var subtitles = await OnlineSubtitleService.SearchAsync(
+                media, _request?.Season ?? 0, _request?.Episode ?? 0);
+            _onlineSubtitles = subtitles;
+            OnlineSubtitleCombo.Items.Clear();
+            foreach (var subtitle in subtitles)
+            {
+                OnlineSubtitleCombo.Items.Add(new ComboBoxItem
+                {
+                    Content = subtitle.DisplayText,
+                    Tag = subtitle,
+                });
+            }
+
+            OnlineSubtitleStatusText.Text = subtitles.Count == 0
+                ? "没有找到在线字幕。"
+                : $"找到 {subtitles.Count} 条在线字幕（中文优先）；选一条后下载并加载。";
+            OnlineSubtitleCombo.Visibility = subtitles.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            LoadOnlineSubtitleButton.Visibility = subtitles.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (subtitles.Count > 0)
+            {
+                OnlineSubtitleCombo.SelectedIndex = 0;
+            }
+        }
+        catch (Exception ex)
+        {
+            OnlineSubtitleStatusText.Text = "在线字幕搜索失败：" + ex.Message;
+            OnlineSubtitleStatusText.Visibility = Visibility.Visible;
+        }
+        finally
+        {
+            SearchOnlineSubtitlesButton.IsEnabled = true;
+        }
+    }
+
+    private async void LoadOnlineSubtitleButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (OnlineSubtitleCombo.SelectedItem is not ComboBoxItem { Tag: OnlineSubtitle subtitle })
+        {
+            return;
+        }
+
+        var mpv = _mpv;
+        if (mpv is null)
+        {
+            return;
+        }
+
+        LoadOnlineSubtitleButton.IsEnabled = false;
+        OnlineSubtitleStatusText.Text = "正在下载并加载在线字幕…";
+        OnlineSubtitleStatusText.Visibility = Visibility.Visible;
+        try
+        {
+            var path = await OnlineSubtitleService.DownloadAsync(subtitle, App.StorageRoot);
+            var title = string.IsNullOrWhiteSpace(subtitle.FileName) ? "在线字幕" : subtitle.FileName;
+            if (!await mpv.AddSubtitleAsync(path, title, subtitle.Language))
+            {
+                OnlineSubtitleStatusText.Text = "mpv 未能加载这条在线字幕。";
+                return;
+            }
+
+            await RefreshTracksAsync();
+            OnlineSubtitleStatusText.Text = "已加载在线字幕：" + subtitle.DisplayText;
+        }
+        catch (Exception ex)
+        {
+            OnlineSubtitleStatusText.Text = "在线字幕加载失败：" + ex.Message;
+        }
+        finally
+        {
+            LoadOnlineSubtitleButton.IsEnabled = true;
+        }
+    }
+
     private async Task TryAutoSelectChineseSubtitleAsync()
     {
         if (_autoSubtitleTried)
@@ -819,5 +915,39 @@ public sealed partial class PlayerPage : Page
         _subtitleDelay = actual;
         UpdateSubtitleDelayText();
         return Math.Abs(actual - seconds) < 0.06;
+    }
+
+    internal async Task<(int Total, int Chinese)> SearchOnlineSubtitlesForSmokeAsync()
+    {
+        var media = _request?.Media;
+        if (media is null)
+        {
+            return (0, 0);
+        }
+
+        var subtitles = await OnlineSubtitleService.SearchAsync(
+            media, _request?.Season ?? 0, _request?.Episode ?? 0);
+        _onlineSubtitles = subtitles;
+        return (subtitles.Count, subtitles.Count(subtitle => subtitle.LanguageLabel == "中文"));
+    }
+
+    internal async Task<bool> ApplyFirstOnlineSubtitleForSmokeAsync()
+    {
+        var subtitle = _onlineSubtitles.FirstOrDefault(item => item.LanguageLabel == "中文") ??
+                       _onlineSubtitles.FirstOrDefault();
+        var mpv = _mpv;
+        if (subtitle is null || mpv is null)
+        {
+            return false;
+        }
+
+        var path = await OnlineSubtitleService.DownloadAsync(subtitle, App.StorageRoot);
+        if (!await mpv.AddSubtitleAsync(path, "在线字幕测试", "zho"))
+        {
+            return false;
+        }
+
+        var tracks = await mpv.GetTracksAsync();
+        return tracks.Any(track => track.Type == "sub" && track.IsExternal && track.Selected);
     }
 }

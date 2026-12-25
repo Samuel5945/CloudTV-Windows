@@ -68,6 +68,9 @@ public partial class App : Application
         try
         {
             Directory.CreateDirectory(profileDirectory);
+            var probe = Path.Combine(profileDirectory, ".write-probe-" + Environment.ProcessId);
+            File.WriteAllText(probe, "ok");
+            File.Delete(probe);
             storageRoot = profileDirectory;
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)

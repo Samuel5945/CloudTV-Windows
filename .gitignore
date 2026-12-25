@@ -15,6 +15,7 @@ local.properties
 .env.*
 
 # Windows prototype build output (screenshots under windows/artifacts are kept)
+/windows/artifacts/_*/
 /windows/CloudTv.Desktop/bin/
 /windows/CloudTv.Desktop/obj/
 /windows/tools/TorrentProbe/bin/

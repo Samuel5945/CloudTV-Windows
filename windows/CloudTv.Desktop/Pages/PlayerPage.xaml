@@ -58,6 +58,10 @@
                     </Button.Content>
                     <Button.Flyout>
                         <Flyout x:Name="TracksFlyout" Opening="TracksFlyout_Opening">
+                            <ScrollViewer
+                                MaxHeight="620"
+                                HorizontalScrollBarVisibility="Disabled"
+                                VerticalScrollBarVisibility="Auto">
                             <StackPanel Width="320" Spacing="10">
                                 <TextBlock
                                     Text="字幕"
@@ -100,6 +104,33 @@
                                     Padding="12,6,12,6"
                                     FontSize="12.5"
                                     Click="AddSubtitleButton_Click" />
+                                <StackPanel Spacing="6">
+                                    <Button
+                                        x:Name="SearchOnlineSubtitlesButton"
+                                        Content="搜索在线字幕（OpenSubtitles）"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        Padding="12,6,12,6"
+                                        FontSize="12"
+                                        Click="SearchOnlineSubtitlesButton_Click" />
+                                    <ComboBox
+                                        x:Name="OnlineSubtitleCombo"
+                                        Visibility="Collapsed"
+                                        HorizontalAlignment="Stretch" />
+                                    <Button
+                                        x:Name="LoadOnlineSubtitleButton"
+                                        Content="下载并加载所选字幕"
+                                        Visibility="Collapsed"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        Padding="12,6,12,6"
+                                        FontSize="12"
+                                        Click="LoadOnlineSubtitleButton_Click" />
+                                    <TextBlock
+                                        x:Name="OnlineSubtitleStatusText"
+                                        Visibility="Collapsed"
+                                        FontSize="11.5"
+                                        Foreground="{StaticResource TextTertiaryBrush}"
+                                        TextWrapping="Wrap" />
+                                </StackPanel>
                                 <Border Height="1" Background="{StaticResource HairlineBrush}" />
                                 <TextBlock
                                     Text="音轨"
@@ -116,6 +147,7 @@
                                     Foreground="{StaticResource TextTertiaryBrush}"
                                     TextWrapping="Wrap" />
                             </StackPanel>
+                            </ScrollViewer>
                         </Flyout>
                     </Button.Flyout>
                 </Button>

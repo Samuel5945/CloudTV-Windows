@@ -299,6 +299,16 @@ public static class SmokeRunner
                             delayOk,
                             $"sub-delay={delayedState.Delay:0.0}s"));
                         await player.SetSubtitleDelayForSmokeAsync(0);
+                        var onlineSubtitles = await player.SearchOnlineSubtitlesForSmokeAsync();
+                        checks.Add(new Check(
+                            "OpenSubtitles 在线字幕搜索有结果",
+                            onlineSubtitles.Total > 0 && onlineSubtitles.Chinese > 0,
+                            $"total={onlineSubtitles.Total}, chinese={onlineSubtitles.Chinese}"));
+                        var onlineApplied = await player.ApplyFirstOnlineSubtitleForSmokeAsync();
+                        checks.Add(new Check(
+                            "在线字幕可下载并加载到 mpv",
+                            onlineApplied,
+                            $"applied={onlineApplied}"));
                         checks.Add(new Check(
                             "mpv 返回有效时长与播放进度",
                             player.DurationForSmoke > 0 && player.PositionForSmoke > 0.05,

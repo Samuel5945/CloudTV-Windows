@@ -1,7 +1,7 @@
 {
   "app": "CloudTV for Windows 0.6.0",
-  "startedAt": "2026-12-26T04:14:26.6005306+08:00",
-  "completedAt": "2026-12-26T04:16:48.2508869+08:00",
+  "startedAt": "2026-12-26T04:24:18.3979647+08:00",
+  "completedAt": "2026-12-26T04:28:39.4982498+08:00",
   "catalog": {
     "items": 15,
     "movies": 11,
@@ -92,12 +92,12 @@
     {
       "Name": "Sintel 真实磁力片源通过 mpv 播出首帧",
       "Pass": true,
-      "Detail": "playing pos=0.3s duration=889.1s · attempts=1"
+      "Detail": "playing pos=0.0s duration=888.0s · attempts=2"
     },
     {
       "Name": "外挂字幕已加载并选中",
       "Pass": true,
-      "Detail": "tracks=12, selected=True, added=True"
+      "Detail": "tracks=1, selected=True, added=True"
     },
     {
       "Name": "音轨列表可读取",
@@ -110,9 +110,19 @@
       "Detail": "sub-delay=0.3s"
     },
     {
+      "Name": "OpenSubtitles 在线字幕搜索有结果",
+      "Pass": true,
+      "Detail": "total=40, chinese=2"
+    },
+    {
+      "Name": "在线字幕可下载并加载到 mpv",
+      "Pass": true,
+      "Detail": "applied=True"
+    },
+    {
       "Name": "mpv 返回有效时长与播放进度",
       "Pass": true,
-      "Detail": "position=8.4s duration=889.1s"
+      "Detail": "position=20.5s duration=888.0s"
     },
     {
       "Name": "真实播放写入历史记录",
@@ -165,7 +175,7 @@
     "20-settings-more.png",
     "21-home-personalized.png"
   ],
-  "player": "playing pos=0.3s duration=889.1s",
+  "player": "playing pos=0.0s duration=888.0s",
   "error": null,
   "favorites": [
     "interstellar"
@@ -173,13 +183,13 @@
   "history": [
     {
       "MediaId": "tt1727587",
-      "SourceId": "43f4001de4ab25d521c63684e2b69804193ed9d9",
-      "SourceLabel": "1080P · 557 MB",
+      "SourceId": "a779fa758f2229586eebc2e5960eb32fe5659596",
+      "SourceLabel": "720P H.264 · 137 MB",
       "ProviderName": "免费磁力",
-      "SizeText": "557 MB",
+      "SizeText": "137 MB",
       "Season": 0,
       "Episode": 0,
-      "watchedAt": "2026-12-26T04:15:25.7430272+08:00"
+      "watchedAt": "2026-12-26T04:26:41.6874036+08:00"
     }
   ],
   "passed": true
