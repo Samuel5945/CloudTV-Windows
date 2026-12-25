@@ -115,6 +115,16 @@ public partial class App : Application
             return;
         }
 
+        var baiduPlayIndex = Array.IndexOf(commandLine, "--baidu-play-verify");
+        if (baiduPlayIndex >= 0 && baiduPlayIndex + 2 < commandLine.Length)
+        {
+            Shell = new MainWindow();
+            Shell.Activate();
+            Shell.Navigate("home");
+            _ = Task.Run(() => RunBaiduPlayVerifyAsync(commandLine[baiduPlayIndex + 1], commandLine[baiduPlayIndex + 2]));
+            return;
+        }
+
         var cloudLoginIndex = Array.IndexOf(commandLine, "--cloud-login");
         if (cloudLoginIndex >= 0 && cloudLoginIndex + 1 < commandLine.Length)
         {
@@ -245,6 +255,75 @@ public partial class App : Application
         catch (Exception ex)
         {
             App.Log("BaiduVerify FAILED " + ex);
+        }
+        finally
+        {
+            Environment.Exit(0);
+        }
+    }
+
+    private static async Task RunBaiduPlayVerifyAsync(string url, string password)
+    {
+        try
+        {
+            App.Log("BaiduPlayVerify start");
+            var share = new CloudShare { Provider = "baidu", Url = url, Password = password, Note = "BaiduPlayVerify" };
+            var files = await CloudShareService.ListFilesAsync(share);
+            var file = files.FirstOrDefault(item => item.Name.Contains("S01E02", StringComparison.Ordinal)) ?? files.FirstOrDefault()
+                       ?? throw new InvalidOperationException("分享里没有可播放视频。");
+            var playback = await BaiduAccountService.PreparePlaybackAsync(share, file);
+            App.Log($"BaiduPlayVerify prep host={new Uri(playback.Url).Host} size={playback.Size} reused={playback.ReusedExisting}");
+            var media = Catalog.Find("interstellar") ?? new MediaItem
+            {
+                Id = "interstellar", ImdbId = "tt0816692", Title = "星际穿越", OriginalTitle = "Interstellar", Year = 2014,
+            };
+            var source = new SourceCandidate
+            {
+                Id = "baidu-" + playback.FileId,
+                ProviderId = "baidu",
+                ProviderName = "百度网盘",
+                ProviderGlyph = "百",
+                ProviderColor = "#2932E1",
+                FileName = playback.FileName,
+                Tags = ["网盘", "已转存"],
+                SizeText = file.SizeText,
+                Audio = "音轨由播放器读取",
+                Subtitle = "可加载字幕",
+                Score = 0,
+                Origin = "百度网盘",
+            };
+            var request = new PlaybackStartRequest(
+                media, source, 0, 0, playback.Url, playback.FileName, DirectLength: playback.Size);
+            await RunOnUiAsync(() => Shell.Navigate("player", request));
+            var state = "no PlayerPage";
+            for (var attempt = 0; attempt < 160; attempt++)
+            {
+                await Task.Delay(500);
+                var snapshot = await SnapshotPlayerAsync();
+                if (snapshot.Playing)
+                {
+                    state = $"playing pos={snapshot.Position:0.0}s duration={snapshot.Duration:0.0}s";
+                    break;
+                }
+
+                if (snapshot.Error is not null)
+                {
+                    state = "error: " + snapshot.Error;
+                    break;
+                }
+            }
+
+            App.Log("BaiduPlayVerify " + state);
+            if (state.StartsWith("playing", StringComparison.Ordinal))
+            {
+                await Task.Delay(3500);
+                var later = await SnapshotPlayerAsync();
+                App.Log($"BaiduPlayVerify later pos={later.Position:0.0}s duration={later.Duration:0.0}s");
+            }
+        }
+        catch (Exception ex)
+        {
+            App.Log("BaiduPlayVerify FAILED " + ex);
         }
         finally
         {

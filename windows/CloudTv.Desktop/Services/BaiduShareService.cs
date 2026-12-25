@@ -27,6 +27,11 @@ public static class BaiduShareService
         Timeout = TimeSpan.FromSeconds(30),
     };
 
+    private static readonly HashSet<string> VideoExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".mkv", ".mp4", ".m4v", ".ts", ".m2ts", ".avi", ".mov", ".webm", ".wmv",
+    };
+
     public static async Task<IReadOnlyList<CloudShareFile>> ListFilesAsync(
         CloudShare share,
         CancellationToken token = default)
@@ -87,50 +92,76 @@ public static class BaiduShareService
             cookie += "; " + string.Join("; ", verify.SetCookies);
         }
 
-        var listUrl =
-            "https://pan.baidu.com/share/list?bdstoken=" + Uri.EscapeDataString(bdstoken) +
-            "&root=1&web=5&app_id=250528&shorturl=" + Uri.EscapeDataString(feature.StartsWith('1') ? feature[1..] : feature) +
-            "&channel=chunlei&page=1&num=100&order=time&desc=1";
-        var list = await GetAsync(
-            listUrl, cookie, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36",
-            "https://pan.baidu.com/s/" + feature, token);
-        using var document = JsonDocument.Parse(list.Body);
-        if (ReadInt(document.RootElement, "errno") != 0 ||
-            !document.RootElement.TryGetProperty("list", out var entries) ||
-            entries.ValueKind != JsonValueKind.Array)
-        {
-            throw new InvalidOperationException("百度网盘没有返回分享文件列表。");
-        }
-
         var files = new List<CloudShareFile>();
-        foreach (var entry in entries.EnumerateArray())
+        var directories = new Queue<string>();
+        directories.Enqueue(null!);
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        while (directories.Count > 0 && visited.Count < 24)
         {
-            if (ReadLong(entry, "isdir") == 1)
+            var directory = directories.Dequeue();
+            var directoryKey = directory ?? string.Empty;
+            if (!visited.Add(directoryKey))
             {
                 continue;
             }
 
-            var name = ReadString(entry, "server_filename");
-            var path = ReadString(entry, "path");
-            if (name.Length == 0)
+            var listUrl =
+                "https://pan.baidu.com/share/list?bdstoken=" + Uri.EscapeDataString(bdstoken) +
+                "&root=" + (directory is null ? "1" : "0") +
+                "&web=5&app_id=250528&shorturl=" +
+                Uri.EscapeDataString(feature.StartsWith('1') ? feature[1..] : feature) +
+                "&channel=chunlei&page=1&num=100&order=time&desc=1" +
+                (directory is null ? string.Empty : "&dir=" + Uri.EscapeDataString(directory));
+            var list = await GetAsync(
+                listUrl, cookie, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36",
+                "https://pan.baidu.com/s/" + feature, token);
+            using var document = JsonDocument.Parse(list.Body);
+            if (ReadInt(document.RootElement, "errno") != 0 ||
+                !document.RootElement.TryGetProperty("list", out var entries) ||
+                entries.ValueKind != JsonValueKind.Array)
             {
                 continue;
             }
 
-            files.Add(new CloudShareFile
+            foreach (var entry in entries.EnumerateArray())
             {
-                Name = name,
-                Provider = "baidu",
-                Path = path.Length > 0 ? path[..(path.LastIndexOf('/') + 1)] : string.Empty,
-                Size = ReadLong(entry, "size"),
-                Fid = entry.TryGetProperty("fs_id", out var fsId)
-                    ? (fsId.ValueKind == JsonValueKind.String ? fsId.GetString() ?? string.Empty : fsId.ToString())
-                    : string.Empty,
-                Share = share,
-            });
+                var name = ReadString(entry, "server_filename");
+                var path = ReadString(entry, "path");
+                if (name.Length == 0)
+                {
+                    continue;
+                }
+
+                if (ReadLong(entry, "isdir") == 1)
+                {
+                    if (path.Length > 0 && directories.Count < 80)
+                    {
+                        directories.Enqueue(path);
+                    }
+
+                    continue;
+                }
+
+                if (!VideoExtensions.Contains(Path.GetExtension(name)) || ReadLong(entry, "size") < 5 * 1024 * 1024)
+                {
+                    continue;
+                }
+
+                files.Add(new CloudShareFile
+                {
+                    Name = name,
+                    Provider = "baidu",
+                    Path = path.Length > 0 ? path[..(path.LastIndexOf('/') + 1)] : (directory ?? string.Empty),
+                    Size = ReadLong(entry, "size"),
+                    Fid = entry.TryGetProperty("fs_id", out var fsId)
+                        ? (fsId.ValueKind == JsonValueKind.String ? fsId.GetString() ?? string.Empty : fsId.ToString())
+                        : string.Empty,
+                    Share = share,
+                });
+            }
         }
 
-        return files.OrderByDescending(file => file.Size).Take(100).ToList();
+        return files.OrderBy(file => file.Path).ThenBy(file => file.Name).Take(100).ToList();
     }
 
     private static string GetFeature(string url)

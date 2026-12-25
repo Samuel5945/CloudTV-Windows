@@ -505,15 +505,16 @@ public sealed partial class DetailPage : Page
             return;
         }
 
-        if (file.Provider != "quark")
+        if (file.Provider is not ("quark" or "baidu"))
         {
-            ShowNotice("目前只接入了夸克网盘的转存与播放；阿里云盘 / 百度网盘还在后续计划里。", InfoBarSeverity.Warning);
+            ShowNotice("目前只接入了夸克网盘和百度网盘的转存与播放；阿里云盘还在后续计划里。", InfoBarSeverity.Warning);
             return;
         }
 
-        if (CloudCredentialStore.Get("quark") is null)
+        var provider = file.Provider;
+        if (CloudCredentialStore.Get(provider) is null)
         {
-            ShowNotice("请先到「设置 → 网盘连接」扫码登录夸克网盘。", InfoBarSeverity.Warning);
+            ShowNotice("请先到「设置 → 网盘连接」扫码登录对应网盘。", InfoBarSeverity.Warning);
             return;
         }
 
@@ -522,25 +523,49 @@ public sealed partial class DetailPage : Page
             return;
         }
 
-        CloudShareFilesStatusText.Text = $"正在转存到 TVCloud 并获取播放地址：{ShortTitle(file.Name, 32)}…";
+        CloudShareFilesStatusText.Text = provider == "baidu"
+            ? $"正在转存到百度网盘 CloudTV 并获取播放地址：{ShortTitle(file.Name, 32)}…"
+            : $"正在转存到 TVCloud 并获取播放地址：{ShortTitle(file.Name, 32)}…";
         CloudShareFilesLoading.Visibility = Visibility.Visible;
         try
         {
-            var playback = await QuarkAccountService.PreparePlaybackAsync(file.Share, file);
+            var playbackUrl = string.Empty;
+            var playbackFileName = file.Name;
+            var playbackLength = file.Size;
+            var playbackFileId = file.Fid;
+            string? headerFields = null;
+            if (provider == "quark")
+            {
+                var playback = await QuarkAccountService.PreparePlaybackAsync(file.Share, file);
+                playbackUrl = playback.Url;
+                playbackFileName = playback.FileName;
+                playbackFileId = playback.FileId;
+                headerFields = playback.HeaderFields;
+            }
+            else
+            {
+                var playback = await BaiduAccountService.PreparePlaybackAsync(file.Share, file);
+                playbackUrl = playback.Url;
+                playbackFileName = playback.FileName;
+                playbackFileId = playback.FileId;
+                playbackLength = playback.Size;
+            }
+
+            var providerName = provider == "baidu" ? "百度网盘" : "夸克网盘";
             var source = new SourceCandidate
             {
-                Id = "quark-" + playback.FileId,
-                ProviderId = "quark",
-                ProviderName = "夸克网盘",
-                ProviderGlyph = "夸",
-                ProviderColor = "#0E9F8A",
-                FileName = playback.FileName,
+                Id = provider + "-" + playbackFileId,
+                ProviderId = provider,
+                ProviderName = providerName,
+                ProviderGlyph = provider == "baidu" ? "百" : "夸",
+                ProviderColor = provider == "baidu" ? "#2932E1" : "#0E9F8A",
+                FileName = playbackFileName,
                 Tags = ["网盘", "已转存"],
                 SizeText = file.SizeText,
                 Audio = "音轨由播放器读取",
                 Subtitle = "可加载字幕",
                 Score = 0,
-                Origin = "夸克网盘",
+                Origin = providerName,
             };
             App.Shell.Navigate(
                 "player",
@@ -549,10 +574,10 @@ public sealed partial class DetailPage : Page
                     source,
                     CurrentSeason,
                     CurrentEpisode,
-                    playback.Url,
-                    playback.FileName,
-                    playback.HeaderFields,
-                    DirectLength: file.Size));
+                    playbackUrl,
+                    playbackFileName,
+                    headerFields,
+                    DirectLength: playbackLength));
         }
         catch (Exception ex)
         {

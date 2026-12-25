@@ -177,9 +177,10 @@ public sealed class RangeHttpServer : IAsyncDisposable
                 }
             }
             catch (OperationCanceledException) { }
-            catch (IOException) { }
-            catch (SocketException) { }
-            catch (ObjectDisposedException) { }
+            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException)
+            {
+                App.Log("RangeHttpServer read failed: " + ex.Message);
+            }
         }
     }
 
@@ -294,4 +295,3 @@ public sealed class RangeHttpServer : IAsyncDisposable
         _stop.Dispose();
     }
 }
-

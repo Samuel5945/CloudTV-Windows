@@ -246,10 +246,18 @@ public sealed partial class PlayerPage : Page
         var playbackUrl = request.DirectUrl!;
         if (request.DirectLength > 0)
         {
-            var cookie = CloudCredentialStore.Get("quark")?.Cookie
-                         ?? throw new InvalidOperationException("夸克网盘登录会话已失效，请重新扫码登录。");
+            var provider = request.Source.ProviderId;
+            var cookie = CloudCredentialStore.Get(provider)?.Cookie
+                         ?? throw new InvalidOperationException("网盘登录会话已失效，请重新扫码登录。");
+            var isBaidu = provider == "baidu";
             var stream = new HttpRangeStream(
-                request.DirectUrl!, request.DirectLength, cookie, "https://pan.quark.cn/", QuarkAccountService.UserAgent);
+                request.DirectUrl!,
+                request.DirectLength,
+                cookie,
+                isBaidu ? "https://pan.baidu.com/" : "https://pan.quark.cn/",
+                isBaidu
+                    ? "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+                    : QuarkAccountService.UserAgent);
             var rangeServer = new RangeHttpServer(stream, fileName);
             _directRangeStream = stream;
             _directRangeServer = rangeServer;

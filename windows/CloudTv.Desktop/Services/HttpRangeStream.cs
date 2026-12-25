@@ -11,7 +11,11 @@ namespace CloudTv.Desktop.Services;
 public sealed class HttpRangeStream : Stream
 {
     private static readonly HttpClient Http = new(
-        new HttpClientHandler { AutomaticDecompression = DecompressionMethods.None })
+        new HttpClientHandler
+        {
+            AutomaticDecompression = DecompressionMethods.None,
+            AllowAutoRedirect = false,
+        })
     {
         Timeout = Timeout.InfiniteTimeSpan,
     };
@@ -60,34 +64,47 @@ public sealed class HttpRangeStream : Stream
         }
 
         var want = (int)Math.Min(buffer.Length, Length - _position);
-        using var request = new HttpRequestMessage(HttpMethod.Get, _url);
-        request.Headers.Range = new RangeHeaderValue(_position, _position + want - 1);
-        request.Headers.TryAddWithoutValidation("Referer", _referer);
-        request.Headers.TryAddWithoutValidation("User-Agent", _userAgent);
-        request.Headers.TryAddWithoutValidation("Cookie", _cookie);
-        using var response = await Http.SendAsync(
-            request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        if (!response.IsSuccessStatusCode ||
-            response.StatusCode is not (HttpStatusCode.PartialContent or HttpStatusCode.OK))
+        var url = _url;
+        for (var hop = 0; hop < 5; hop++)
         {
-            throw new IOException($"Quark CDN 返回 HTTP {(int)response.StatusCode}。");
-        }
-
-        await using var network = await response.Content.ReadAsStreamAsync(cancellationToken);
-        var total = 0;
-        while (total < want)
-        {
-            var read = await network.ReadAsync(buffer[total..want], cancellationToken);
-            if (read == 0)
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.Range = new RangeHeaderValue(_position, _position + want - 1);
+            request.Headers.TryAddWithoutValidation("Referer", _referer);
+            request.Headers.TryAddWithoutValidation("User-Agent", _userAgent);
+            request.Headers.TryAddWithoutValidation("Cookie", _cookie);
+            using var response = await Http.SendAsync(
+                request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            if ((int)response.StatusCode is >= 300 and < 400 && response.Headers.Location is { } location)
             {
-                break;
+                url = new Uri(new Uri(url), location).ToString();
+                continue;
             }
 
-            total += read;
+            if (!response.IsSuccessStatusCode ||
+                response.StatusCode is not (HttpStatusCode.PartialContent or HttpStatusCode.OK))
+            {
+                App.Log($"HttpRangeStream HTTP {(int)response.StatusCode} for range {_position}-{_position + want - 1}");
+                throw new IOException($"网盘 CDN 返回 HTTP {(int)response.StatusCode}。");
+            }
+
+            await using var network = await response.Content.ReadAsStreamAsync(cancellationToken);
+            var total = 0;
+            while (total < want)
+            {
+                var read = await network.ReadAsync(buffer[total..want], cancellationToken);
+                if (read == 0)
+                {
+                    break;
+                }
+
+                total += read;
+            }
+
+            _position += total;
+            return total;
         }
 
-        _position += total;
-        return total;
+        throw new IOException("网盘下载地址重定向次数过多。");
     }
 
     public override long Seek(long offset, SeekOrigin origin)
