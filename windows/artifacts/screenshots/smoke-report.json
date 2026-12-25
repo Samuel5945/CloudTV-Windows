@@ -1,7 +1,7 @@
 {
   "app": "CloudTV for Windows 0.7.0",
-  "startedAt": "2026-12-26T05:51:15.4043144+08:00",
-  "completedAt": "2026-12-26T05:54:09.8672810+08:00",
+  "startedAt": "2026-12-26T06:01:56.8151064+08:00",
+  "completedAt": "2026-12-26T06:04:59.2826183+08:00",
   "catalog": {
     "items": 15,
     "movies": 11,
@@ -67,7 +67,7 @@
     {
       "Name": "PanSou 网盘分享搜索返回公开分享链接",
       "Pass": true,
-      "Detail": "count=8, providers=[quark,baidu]"
+      "Detail": "count=5, providers=[quark]"
     },
     {
       "Name": "夸克网盘分享可匿名解析出真实视频文件",
@@ -125,9 +125,14 @@
       "Detail": "speed=1.50"
     },
     {
+      "Name": "音量可调（35%）",
+      "Pass": true,
+      "Detail": "volume=35"
+    },
+    {
       "Name": "mpv 返回有效时长与播放进度",
       "Pass": true,
-      "Detail": "position=8.9s duration=888.0s"
+      "Detail": "position=9.1s duration=888.0s"
     },
     {
       "Name": "真实播放写入历史记录",
@@ -189,7 +194,7 @@
       "SizeText": "137 MB",
       "Season": 0,
       "Episode": 0,
-      "watchedAt": "2026-12-26T05:53:17.3519940+08:00"
+      "watchedAt": "2026-12-26T06:03:54.1803057+08:00"
     }
   ],
   "passed": true

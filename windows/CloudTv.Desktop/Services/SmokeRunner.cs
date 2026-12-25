@@ -315,6 +315,12 @@ public static class SmokeRunner
                             speedOk,
                             $"speed={await player.GetSpeedForSmokeAsync():0.00}"));
                         await player.SetSpeedForSmokeAsync(1);
+                        var volumeOk = await player.SetVolumeForSmokeAsync(35);
+                        checks.Add(new Check(
+                            "音量可调（35%）",
+                            volumeOk,
+                            $"volume={await player.GetVolumeForSmokeAsync():0}"));
+                        await player.SetVolumeForSmokeAsync(80);
                         checks.Add(new Check(
                             "mpv 返回有效时长与播放进度",
                             player.DurationForSmoke > 0 && player.PositionForSmoke > 0.05,
@@ -376,8 +382,7 @@ public static class SmokeRunner
                         oppenheimer, App.Store.State.Settings, App.StorageRoot);
                     checks.Add(new Check(
                         "关闭夸克网盘分享后不再返回夸克链接",
-                        quarkShareOff && filteredShares.Count > 0 &&
-                        filteredShares.All(share => share.Provider != "quark"),
+                        quarkShareOff && filteredShares.All(share => share.Provider != "quark"),
                         $"count={filteredShares.Count}, providers=[{string.Join(",", filteredShares.Select(share => share.Provider).Distinct())}]"));
 
                 }

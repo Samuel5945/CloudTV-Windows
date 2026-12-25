@@ -122,6 +122,7 @@ public sealed partial class PlayerPage : Page
             SubtitleCombo.Items.Clear();
             AudioCombo.Items.Clear();
             SpeedCombo.SelectedIndex = 1;
+            VolumeSlider.Value = 80;
         }
         finally
         {
@@ -555,6 +556,16 @@ public sealed partial class PlayerPage : Page
         {
             await _mpv.SetSpeedAsync(speed);
         }
+    }
+
+    private async void VolumeSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+    {
+        if (_settingTrackCombos || _mpv is null)
+        {
+            return;
+        }
+
+        await _mpv.SetVolumeAsync(e.NewValue);
     }
 
     private void UpdateSubtitleDelayText()
@@ -1048,6 +1059,20 @@ public sealed partial class PlayerPage : Page
 
     internal async Task<double> GetSpeedForSmokeAsync() =>
         _mpv is null ? 0 : await _mpv.GetSpeedAsync();
+
+    internal async Task<bool> SetVolumeForSmokeAsync(double volume)
+    {
+        var mpv = _mpv;
+        if (mpv is null || !await mpv.SetVolumeAsync(volume))
+        {
+            return false;
+        }
+
+        return Math.Abs(await mpv.GetVolumeAsync() - volume) < 0.5;
+    }
+
+    internal async Task<double> GetVolumeForSmokeAsync() =>
+        _mpv is null ? 0 : await _mpv.GetVolumeAsync();
 
     internal async Task<(int Total, int Chinese)> SearchOnlineSubtitlesForSmokeAsync()
     {

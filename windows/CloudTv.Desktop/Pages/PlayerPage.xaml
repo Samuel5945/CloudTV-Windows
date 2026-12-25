@@ -158,6 +158,18 @@
                                     <ComboBoxItem Content="2.0×" Tag="2" />
                                 </ComboBox>
                                 <TextBlock
+                                    Text="音量"
+                                    FontSize="13.5"
+                                    FontWeight="SemiBold"
+                                    Foreground="{StaticResource TextPrimaryBrush}" />
+                                <Slider
+                                    x:Name="VolumeSlider"
+                                    Minimum="0"
+                                    Maximum="100"
+                                    StepFrequency="1"
+                                    Value="80"
+                                    ValueChanged="VolumeSlider_ValueChanged" />
+                                <TextBlock
                                     x:Name="TracksStatusText"
                                     FontSize="11.5"
                                     Foreground="{StaticResource TextTertiaryBrush}"

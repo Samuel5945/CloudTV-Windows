@@ -295,6 +295,12 @@ public sealed class MpvPlaybackSession : IAsyncDisposable
     public async Task<bool> SetSpeedAsync(double speed) =>
         _ipc is not null && await _ipc.CommandAsync("set_property", "speed", Math.Round(speed, 2));
 
+    public async Task<double> GetVolumeAsync(CancellationToken token = default) =>
+        await GetNumberAsync("volume", token) ?? 100;
+
+    public async Task<bool> SetVolumeAsync(double volume) =>
+        _ipc is not null && await _ipc.CommandAsync("set_property", "volume", Math.Clamp(volume, 0, 100));
+
     public async Task<bool> AddSubtitleAsync(string path, string title, string language = "chi")
     {
         if (_ipc is null)
