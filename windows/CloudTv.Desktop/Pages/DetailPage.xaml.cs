@@ -22,6 +22,8 @@ public sealed partial class DetailPage : Page
     private int _sourceGeneration;
     private CancellationTokenSource? _cloudShareCts;
     private int _cloudShareGeneration;
+    private CancellationTokenSource? _cloudFilesCts;
+    private int _cloudFilesGeneration;
 
     public DetailPage()
     {
@@ -74,6 +76,10 @@ public sealed partial class DetailPage : Page
         _cloudShareCts?.Cancel();
         _cloudShareCts?.Dispose();
         _cloudShareCts = null;
+        _cloudFilesGeneration++;
+        _cloudFilesCts?.Cancel();
+        _cloudFilesCts?.Dispose();
+        _cloudFilesCts = null;
         _noticeTimer?.Stop();
     }
 
@@ -415,6 +421,13 @@ public sealed partial class DetailPage : Page
         CloudShareLoading.Visibility = Visibility.Visible;
         CloudShareMessage.Visibility = Visibility.Collapsed;
         CloudShareRepeater.ItemsSource = null;
+        _cloudFilesGeneration++;
+        _cloudFilesCts?.Cancel();
+        _cloudFilesCts?.Dispose();
+        _cloudFilesCts = null;
+        CloudShareFilesLoading.Visibility = Visibility.Collapsed;
+        CloudShareFilesPanel.Visibility = Visibility.Collapsed;
+        CloudShareFilesRepeater.ItemsSource = null;
         CloudShareStatusText.Text = "正在搜索网盘分享，首次可能需要十余秒…";
 
         try
@@ -477,6 +490,72 @@ public sealed partial class DetailPage : Page
         }
     }
 
+    private async void CloudShareFiles_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: CloudShare share })
+        {
+            await LoadCloudFilesAsync(share);
+        }
+    }
+
+    private async Task LoadCloudFilesAsync(CloudShare share)
+    {
+        _cloudFilesCts?.Cancel();
+        _cloudFilesCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _cloudFilesCts = cts;
+        var generation = ++_cloudFilesGeneration;
+
+        CloudShareFilesLoading.Visibility = Visibility.Visible;
+        CloudShareFilesPanel.Visibility = Visibility.Collapsed;
+        CloudShareFilesRepeater.ItemsSource = null;
+        CloudShareFilesStatusText.Text = $"正在解析「{ShortTitle(share.DisplayNote, 30)}」的视频文件…";
+
+        try
+        {
+            var files = await CloudShareService.ListFilesAsync(share, cts.Token);
+            if (generation != _cloudFilesGeneration)
+            {
+                return;
+            }
+
+            CloudShareFilesHeader.Text = $"「{ShortTitle(share.DisplayNote, 46)}」";
+            CloudShareFilesSubHeader.Text = files.Count == 0
+                ? $"{share.ProviderName} · 没有找到大于 5MB 的视频文件（可能需要提取码、分享已失效或只有小文件）。"
+                : $"{share.ProviderName} · {files.Count} 个视频文件（匿名解析；这里只有文件列表，转存 / 内置播放尚未接入）";
+            CloudShareFilesRepeater.ItemsSource = files;
+            CloudShareFilesPanel.Visibility = Visibility.Visible;
+        }
+        catch (OperationCanceledException)
+        {
+            if (generation != _cloudFilesGeneration)
+            {
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            if (generation != _cloudFilesGeneration)
+            {
+                return;
+            }
+
+            CloudShareFilesHeader.Text = "分享文件解析失败";
+            CloudShareFilesSubHeader.Text = ex.Message;
+            CloudShareFilesPanel.Visibility = Visibility.Visible;
+        }
+        finally
+        {
+            if (generation == _cloudFilesGeneration)
+            {
+                CloudShareFilesLoading.Visibility = Visibility.Collapsed;
+            }
+        }
+    }
+
+    private static string ShortTitle(string text, int maxLength) =>
+        text.Length <= maxLength ? text : text[..maxLength] + "…";
+
     internal IReadOnlyList<string> SourceIdsForSmoke => _sources.Select(source => source.Id).ToList();
 
     internal bool SourceLoadingForSmoke => _sourceLoading;
@@ -491,6 +570,21 @@ public sealed partial class DetailPage : Page
 
     internal IReadOnlyList<string> CloudShareProvidersForSmoke =>
         (CloudShareRepeater.ItemsSource as IEnumerable<CloudShare>)?.Select(share => share.Provider).Distinct().ToList() ?? [];
+
+    internal async Task<int> LoadFirstCloudShareFilesForSmokeAsync()
+    {
+        var share = (CloudShareRepeater.ItemsSource as IEnumerable<CloudShare>)?.FirstOrDefault();
+        if (share is null)
+        {
+            return 0;
+        }
+
+        await LoadCloudFilesAsync(share);
+        return CloudShareFileCountForSmoke;
+    }
+
+    internal int CloudShareFileCountForSmoke =>
+        (CloudShareFilesRepeater.ItemsSource as IEnumerable<CloudShareFile>)?.Count() ?? 0;
 
     internal IReadOnlyList<SourceCandidate> SourcesForSmoke => _sources;
 

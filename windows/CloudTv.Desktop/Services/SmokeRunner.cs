@@ -180,6 +180,17 @@ public static class SmokeRunner
             await Task.Delay(500);
             await ShotAsync(window, outputDirectory, "14b-cloud-shares.png", screenshots);
 
+            var cloudFileCount = await detail.LoadFirstCloudShareFilesForSmokeAsync();
+            checks.Add(new Check(
+                "夸克网盘分享可匿名解析出真实视频文件",
+                cloudFileCount > 0,
+                $"files={cloudFileCount}"));
+            detail.ScrollToBottomForSmoke();
+            await Task.Delay(600);
+            detail.ScrollToBottomForSmoke();
+            await Task.Delay(500);
+            await ShotAsync(window, outputDirectory, "14c-cloud-files.png", screenshots);
+
             // -------------------------------------------------- real series
             window.Navigate("detail", "severance");
             var series = await WaitForDetailAsync(window, 45000, "《人生切割术》S01E01 片源");
@@ -352,6 +363,35 @@ public static class SmokeRunner
                         quarkShareOff && filteredShares.Count > 0 &&
                         filteredShares.All(share => share.Provider != "quark"),
                         $"count={filteredShares.Count}, providers=[{string.Join(",", filteredShares.Select(share => share.Provider).Distinct())}]"));
+
+                    var wanderingEarth2 = new MediaItem
+                    {
+                        Id = "smoke-wandering-earth-2",
+                        Title = "流浪地球2",
+                        OriginalTitle = "The Wandering Earth II",
+                        Year = 2023,
+                    };
+                    var wanderingShares = await PanSouShareService.SearchAsync(
+                        wanderingEarth2, App.Store.State.Settings, App.StorageRoot);
+                    var aliyunShare = wanderingShares.FirstOrDefault(share => share.Provider == "aliyun");
+                    if (aliyunShare is not null)
+                    {
+                        try
+                        {
+                            var aliyunFiles = await CloudShareService.ListFilesAsync(aliyunShare);
+                            checks.Add(new Check(
+                                "阿里云盘分享可匿名解析出真实视频文件",
+                                aliyunFiles.Count > 0,
+                                $"files={aliyunFiles.Count}"));
+                        }
+                        catch (Exception ex)
+                        {
+                            checks.Add(new Check(
+                                "阿里云盘分享可匿名解析出真实视频文件",
+                                false,
+                                ex.Message));
+                        }
+                    }
                 }
 
                 App.Store.State.Settings.EnableKnaben = true;
@@ -376,7 +416,7 @@ public static class SmokeRunner
 
         var report = new
         {
-            app = "CloudTV for Windows 0.4.0",
+            app = "CloudTV for Windows 0.5.0",
             startedAt = startedAt.ToString("O"),
             completedAt = DateTimeOffset.Now.ToString("O"),
             catalog = new

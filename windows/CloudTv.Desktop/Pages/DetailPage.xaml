@@ -142,22 +142,73 @@
                             Foreground="{StaticResource TextTertiaryBrush}"
                             TextTrimming="CharacterEllipsis" />
                     </StackPanel>
-                    <Button
-                        Grid.Column="2"
-                        Style="{StaticResource SecondaryButtonStyle}"
-                        Padding="12,7,12,7"
-                        VerticalAlignment="Center"
-                        Click="CloudShareOpen_Click"
-                        Tag="{x:Bind}"
-                        AutomationProperties.Name="打开分享页">
-                        <StackPanel Orientation="Horizontal" Spacing="5">
-                            <FontIcon
-                                FontFamily="Segoe MDL2 Assets"
-                                Glyph="&#xE774;"
-                                FontSize="12" />
-                            <TextBlock Text="打开分享页" FontSize="12.5" FontWeight="SemiBold" />
-                        </StackPanel>
-                    </Button>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <Button
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Padding="10,7,10,7"
+                            Click="CloudShareFiles_Click"
+                            Tag="{x:Bind}"
+                            AutomationProperties.Name="解析分享文件">
+                            <TextBlock Text="查看文件" FontSize="12.5" FontWeight="SemiBold" />
+                        </Button>
+                        <Button
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Padding="10,7,10,7"
+                            Click="CloudShareOpen_Click"
+                            Tag="{x:Bind}"
+                            AutomationProperties.Name="打开分享页">
+                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                <FontIcon
+                                    FontFamily="Segoe MDL2 Assets"
+                                    Glyph="&#xE774;"
+                                    FontSize="12" />
+                                <TextBlock Text="打开分享页" FontSize="12.5" FontWeight="SemiBold" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </DataTemplate>
+
+        <DataTemplate x:Key="CloudShareFileTemplate" x:DataType="models:CloudShareFile">
+            <Border
+                Background="{StaticResource SurfaceBrush}"
+                BorderBrush="{StaticResource HairlineBrush}"
+                BorderThickness="1"
+                CornerRadius="11"
+                Padding="12,8"
+                Margin="0,0,0,6">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="2">
+                        <TextBlock
+                            Text="{x:Bind Name}"
+                            FontSize="13.5"
+                            FontWeight="SemiBold"
+                            Foreground="{StaticResource TextPrimaryBrush}"
+                            TextTrimming="CharacterEllipsis"
+                            MaxLines="1" />
+                        <TextBlock
+                            Text="{x:Bind MetaLine}"
+                            FontSize="11.5"
+                            Foreground="{StaticResource TextTertiaryBrush}"
+                            TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <Border
+                        Grid.Column="1"
+                        Background="#FF16273E"
+                        CornerRadius="7"
+                        Padding="8,4"
+                        VerticalAlignment="Center">
+                        <TextBlock
+                            Text="{x:Bind Kind}"
+                            FontSize="11"
+                            FontWeight="SemiBold"
+                            Foreground="{StaticResource AccentBrush}" />
+                    </Border>
                 </Grid>
             </Border>
         </DataTemplate>
@@ -546,6 +597,37 @@
                     <ItemsRepeater
                         x:Name="CloudShareRepeater"
                         ItemTemplate="{StaticResource CloudShareTemplate}" />
+
+                    <StackPanel x:Name="CloudShareFilesLoading" Visibility="Collapsed" Orientation="Horizontal" Spacing="9">
+                        <ProgressRing
+                            IsActive="True"
+                            Width="18"
+                            Height="18"
+                            Foreground="{StaticResource AccentBrush}" />
+                        <TextBlock
+                            x:Name="CloudShareFilesStatusText"
+                            Text="正在解析分享文件…"
+                            FontSize="12.5"
+                            Foreground="{StaticResource TextSecondaryBrush}"
+                            VerticalAlignment="Center" />
+                    </StackPanel>
+
+                    <StackPanel x:Name="CloudShareFilesPanel" Visibility="Collapsed" Spacing="7">
+                        <TextBlock
+                            x:Name="CloudShareFilesHeader"
+                            FontSize="15"
+                            FontWeight="SemiBold"
+                            Foreground="{StaticResource TextPrimaryBrush}"
+                            TextWrapping="Wrap" />
+                        <TextBlock
+                            x:Name="CloudShareFilesSubHeader"
+                            FontSize="12"
+                            Foreground="{StaticResource TextTertiaryBrush}"
+                            TextWrapping="Wrap" />
+                        <ItemsRepeater
+                            x:Name="CloudShareFilesRepeater"
+                            ItemTemplate="{StaticResource CloudShareFileTemplate}" />
+                    </StackPanel>
                 </StackPanel>
 
                 <Border Height="20" />

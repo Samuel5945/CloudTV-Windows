@@ -1,7 +1,7 @@
 {
-  "app": "CloudTV for Windows 0.4.0",
-  "startedAt": "2026-12-26T03:42:50.4862098+08:00",
-  "completedAt": "2026-12-26T03:44:53.4339165+08:00",
+  "app": "CloudTV for Windows 0.5.0",
+  "startedAt": "2026-12-26T04:01:41.4677379+08:00",
+  "completedAt": "2026-12-26T04:04:42.2790554+08:00",
   "catalog": {
     "items": 15,
     "movies": 11,
@@ -52,7 +52,7 @@
     {
       "Name": "片源默认按做种数从高到低排序",
       "Pass": true,
-      "Detail": "top=1305 · Interstellar (2014) (2014) 1080p BrRip x264 - YIFY"
+      "Detail": "top=1365 · Interstellar (2014) (2014) 1080p BrRip x264 - YIFY"
     },
     {
       "Name": "收藏《星际穿越》并持久化",
@@ -68,6 +68,11 @@
       "Name": "PanSou 网盘分享搜索返回公开分享链接",
       "Pass": true,
       "Detail": "count=5, providers=[quark]"
+    },
+    {
+      "Name": "夸克网盘分享可匿名解析出真实视频文件",
+      "Pass": true,
+      "Detail": "files=1"
     },
     {
       "Name": "剧集 S01E01 真实免费磁力搜索有结果",
@@ -87,12 +92,12 @@
     {
       "Name": "Sintel 真实磁力片源通过 mpv 播出首帧",
       "Pass": true,
-      "Detail": "playing pos=0.0s duration=889.1s · attempts=1"
+      "Detail": "playing pos=0.0s duration=888.0s · attempts=2"
     },
     {
       "Name": "外挂字幕已加载并选中",
       "Pass": true,
-      "Detail": "tracks=12, selected=True, added=True"
+      "Detail": "tracks=1, selected=True, added=True"
     },
     {
       "Name": "音轨列表可读取",
@@ -107,7 +112,7 @@
     {
       "Name": "mpv 返回有效时长与播放进度",
       "Pass": true,
-      "Detail": "position=8.4s duration=889.1s"
+      "Detail": "position=8.5s duration=888.0s"
     },
     {
       "Name": "真实播放写入历史记录",
@@ -128,6 +133,11 @@
       "Name": "关闭夸克网盘分享后不再返回夸克链接",
       "Pass": true,
       "Detail": "count=1, providers=[aliyun]"
+    },
+    {
+      "Name": "阿里云盘分享可匿名解析出真实视频文件",
+      "Pass": true,
+      "Detail": "files=1"
     }
   ],
   "screenshots": [
@@ -146,6 +156,7 @@
     "13-detail-favorited.png",
     "14-detail-quality-sort.png",
     "14b-cloud-shares.png",
+    "14c-cloud-files.png",
     "15-series-detail.png",
     "16-player.png",
     "17-favorites.png",
@@ -154,7 +165,7 @@
     "20-settings-more.png",
     "21-home-personalized.png"
   ],
-  "player": "playing pos=0.0s duration=889.1s",
+  "player": "playing pos=0.0s duration=888.0s",
   "error": null,
   "favorites": [
     "interstellar"
@@ -162,13 +173,13 @@
   "history": [
     {
       "MediaId": "tt1727587",
-      "SourceId": "43f4001de4ab25d521c63684e2b69804193ed9d9",
-      "SourceLabel": "1080P · 557 MB",
+      "SourceId": "a779fa758f2229586eebc2e5960eb32fe5659596",
+      "SourceLabel": "720P H.264 · 137 MB",
       "ProviderName": "免费磁力",
-      "SizeText": "557 MB",
+      "SizeText": "137 MB",
       "Season": 0,
       "Episode": 0,
-      "watchedAt": "2026-12-26T03:43:39.7238827+08:00"
+      "watchedAt": "2026-12-26T04:03:37.3534503+08:00"
     }
   ],
   "passed": true
