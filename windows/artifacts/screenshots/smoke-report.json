@@ -1,0 +1,98 @@
+{
+  "app": "CloudTV for Windows prototype 0.1.0",
+  "startedAt": "2026-12-26T02:01:34.2629370+08:00",
+  "completedAt": "2026-12-26T02:01:57.1937905+08:00",
+  "catalog": {
+    "items": 15,
+    "movies": 11,
+    "series": 4,
+    "featured": 4
+  },
+  "checks": [
+    {
+      "Name": "搜索「沙丘」命中唯一作品",
+      "Pass": true,
+      "Detail": "dune-part-two"
+    },
+    {
+      "Name": "电影 + 科幻 过滤",
+      "Pass": true,
+      "Detail": "7 results: interstellar,inception,dune-part-two,wandering-earth-2,blade-runner-2049,mad-max-fury-road,the-matrix"
+    },
+    {
+      "Name": "搜索空结果状态",
+      "Pass": true,
+      "Detail": "0 results"
+    },
+    {
+      "Name": "详情页加载《星际穿越》",
+      "Pass": true,
+      "Detail": "ok"
+    },
+    {
+      "Name": "画质优先：首个候选为 magnet-4k",
+      "Pass": true,
+      "Detail": "magnet-4k,aliyun-4k,quark-4k,aliyun-1080p,magnet-1080p,quark-1080p"
+    },
+    {
+      "Name": "收藏《星际穿越》并持久化",
+      "Pass": true,
+      "Detail": "favorites=[interstellar]"
+    },
+    {
+      "Name": "做种数优先：两个磁力候选排在网盘候选之前",
+      "Pass": true,
+      "Detail": "magnet-1080p,magnet-4k,aliyun-4k,quark-4k,aliyun-1080p,quark-1080p"
+    },
+    {
+      "Name": "演示片段进入 Playing",
+      "Pass": true,
+      "Detail": "state=Playing videoWidth=1280 position=0.2s"
+    },
+    {
+      "Name": "播放记录写入历史",
+      "Pass": true,
+      "Detail": "history=1"
+    },
+    {
+      "Name": "设置开关写入本机偏好",
+      "Pass": true,
+      "Detail": "HardwareDecoding True -> False"
+    }
+  ],
+  "screenshots": [
+    "01-home.png",
+    "02-home-catalogue.png",
+    "15-empty-favorites.png",
+    "16-empty-history.png",
+    "03-search-dune.png",
+    "04-search-filter.png",
+    "05-search-empty.png",
+    "06-detail-top.png",
+    "07-detail-sources.png",
+    "08-detail-favorited.png",
+    "09-detail-seeders.png",
+    "10-player.png",
+    "11-favorites.png",
+    "12-history.png",
+    "13-settings.png",
+    "14-settings-more.png",
+    "17-home-personalized.png"
+  ],
+  "player": {
+    "state": "Playing",
+    "videoWidth": 1280,
+    "positionSeconds": 0.15
+  },
+  "favorites": [
+    "interstellar"
+  ],
+  "history": [
+    {
+      "MediaId": "interstellar",
+      "SourceId": "magnet-4k",
+      "watchedAt": "2026-12-26T02:01:46.3697789+08:00"
+    }
+  ],
+  "passed": true
+}

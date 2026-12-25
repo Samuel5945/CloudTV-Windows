@@ -13,3 +13,10 @@ local.properties
 *.lnk
 .env
 .env.*
+
+# Windows prototype build output (screenshots under windows/artifacts are kept)
+/windows/CloudTv.Desktop/bin/
+/windows/CloudTv.Desktop/obj/
+/windows/dist/
+/windows/**/profile/
+/windows/**/smoke-profile/

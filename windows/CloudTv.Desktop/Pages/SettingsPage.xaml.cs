@@ -1,0 +1,61 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Navigation;
+
+namespace CloudTv.Desktop.Pages;
+
+public sealed partial class SettingsPage : Page
+{
+    private bool _loading;
+
+    public SettingsPage()
+    {
+        InitializeComponent();
+    }
+
+    protected override void OnNavigatedTo(NavigationEventArgs e)
+    {
+        base.OnNavigatedTo(e);
+        _loading = true;
+        var settings = App.Store.State.Settings;
+        HardwareSwitch.IsOn = settings.HardwareDecoding;
+        AutoAlignSwitch.IsOn = settings.AutoAlignSubtitles;
+        AutoPlaySwitch.IsOn = settings.AutoPlay;
+        _loading = false;
+        SavedText.Text = "偏好会自动保存在本机。";
+    }
+
+    private void Setting_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading || sender is not ToggleSwitch { Tag: string key } toggle)
+        {
+            return;
+        }
+
+        var settings = App.Store.State.Settings;
+        switch (key)
+        {
+            case "hardware":
+                settings.HardwareDecoding = toggle.IsOn;
+                break;
+            case "autoalign":
+                settings.AutoAlignSubtitles = toggle.IsOn;
+                break;
+            case "autoplay":
+                settings.AutoPlay = toggle.IsOn;
+                break;
+        }
+
+        App.Store.Save();
+        SavedText.Text = $"已保存 · {DateTime.Now:HH:mm:ss}";
+    }
+
+    internal void ScrollForSmoke(double offset)
+    {
+        SettingsScroll.ChangeView(null, offset, null, true);
+    }
+
+    internal void ToggleHardwareForSmoke() => HardwareSwitch.IsOn = !HardwareSwitch.IsOn;
+
+    internal bool HardwareDecodingForSmoke => App.Store.State.Settings.HardwareDecoding;
+}

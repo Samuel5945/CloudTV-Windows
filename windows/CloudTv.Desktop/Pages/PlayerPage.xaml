@@ -1,0 +1,136 @@
+<Page
+    x:Class="CloudTv.Desktop.Pages.PlayerPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid Margin="30,2,30,16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Header -->
+        <Grid Margin="0,0,0,12">
+            <StackPanel Orientation="Horizontal" Spacing="12">
+                <Button
+                    Width="36"
+                    Height="36"
+                    Padding="0"
+                    CornerRadius="18"
+                    Style="{StaticResource SecondaryButtonStyle}"
+                    Click="Back_Click"
+                    AutomationProperties.Name="返回"
+                    ToolTipService.ToolTip="返回">
+                    <FontIcon
+                        FontFamily="Segoe MDL2 Assets"
+                        Glyph="&#xE72B;"
+                        FontSize="13" />
+                </Button>
+                <StackPanel Spacing="1" VerticalAlignment="Center">
+                    <TextBlock
+                        x:Name="TitleText"
+                        FontSize="22"
+                        FontWeight="SemiBold"
+                        Foreground="{StaticResource TextPrimaryBrush}" />
+                    <TextBlock x:Name="SubtitleText" FontSize="12.5" Foreground="{StaticResource TextSecondaryBrush}" />
+                </StackPanel>
+            </StackPanel>
+
+            <Border
+                HorizontalAlignment="Right"
+                VerticalAlignment="Center"
+                Background="{StaticResource AccentSoftBrush}"
+                CornerRadius="7"
+                Padding="10,5">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon
+                        FontFamily="Segoe MDL2 Assets"
+                        Glyph="&#xE768;"
+                        FontSize="11"
+                        Foreground="{StaticResource AccentBrush}" />
+                    <TextBlock
+                        Text="演示片段 · 本地播放"
+                        FontSize="11.5"
+                        FontWeight="SemiBold"
+                        Foreground="{StaticResource AccentBrush}" />
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- Video -->
+        <Border
+            Grid.Row="1"
+            Background="Black"
+            CornerRadius="16"
+            BorderBrush="{StaticResource HairlineBrush}"
+            BorderThickness="1">
+            <MediaPlayerElement
+                x:Name="PlayerElement"
+                AreTransportControlsEnabled="True"
+                AutoPlay="True"
+                Stretch="Uniform" />
+        </Border>
+
+        <!-- Playback source + demo note -->
+        <Grid Grid.Row="2" Margin="0,12,0,0" ColumnSpacing="16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Spacing="4">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Border
+                        x:Name="ProviderBadge"
+                        Width="22"
+                        Height="22"
+                        CornerRadius="6"
+                        VerticalAlignment="Center">
+                        <TextBlock
+                            x:Name="ProviderGlyphText"
+                            FontSize="11"
+                            FontWeight="SemiBold"
+                            Foreground="White"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center" />
+                    </Border>
+                    <TextBlock
+                        x:Name="SourceNameText"
+                        FontSize="14"
+                        FontWeight="SemiBold"
+                        Foreground="{StaticResource TextPrimaryBrush}"
+                        VerticalAlignment="Center" />
+                    <Border Style="{StaticResource TagBorderStyle}" VerticalAlignment="Center">
+                        <TextBlock x:Name="SourceMetricText" Style="{StaticResource TagTextStyle}" />
+                    </Border>
+                    <Border Style="{StaticResource TagBorderStyle}" VerticalAlignment="Center">
+                        <TextBlock x:Name="SourceSizeText" Style="{StaticResource TagTextStyle}" />
+                    </Border>
+                </StackPanel>
+                <TextBlock
+                    x:Name="FileNameText"
+                    FontSize="12.5"
+                    Foreground="{StaticResource TextSecondaryBrush}"
+                    TextTrimming="CharacterEllipsis" />
+                <TextBlock
+                    x:Name="StatusText"
+                    FontSize="11.5"
+                    Foreground="{StaticResource TextTertiaryBrush}"
+                    TextWrapping="Wrap"
+                    Text="正在加载演示片段…" />
+            </StackPanel>
+            <Button
+                Grid.Column="1"
+                Style="{StaticResource SecondaryButtonStyle}"
+                Click="ChooseSource_Click"
+                VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" Spacing="7">
+                    <FontIcon
+                        FontFamily="Segoe MDL2 Assets"
+                        Glyph="&#xE8B7;"
+                        FontSize="13" />
+                    <TextBlock Text="换一个片源" FontSize="13.5" FontWeight="SemiBold" />
+                </StackPanel>
+            </Button>
+        </Grid>
+    </Grid>
+</Page>
