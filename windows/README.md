@@ -136,6 +136,8 @@ windows/
 - 网盘分享：PanSou 搜索《星际穿越》返回 5 条夸克网盘分享链接；关闭「夸克网盘分享」后搜索《奥本海默》只返回 1 条阿里云盘链接、没有夸克链接（`providers=[aliyun]`）。这只验证了公开分享发现与开关过滤，不代表能在内置播放器里播放这些分享。
 - 分享文件解析：点开《星际穿越》第一条夸克网盘分享，匿名解析出 1 个大于 5MB 的视频（`Interstellar (2014) - 2160p UHD BluRay HDR HEVC DTS 1.mkv`，70.2 GB）；《流浪地球2》的阿里云盘分享匿名解析出 1 个视频（8.24 GB）。两条都没有使用账号 cookie。
 - 百度分享解析：用已登录的百度账号创建了一条带提取码的临时分享做测试（验证完已取消）；`--baidu-verify` 通过 `share/verify` 和 `share/list` 列出 1 个文件 `nicelig.hwt`（29.9 MB）。测试时在百度网盘建了一个空目录 `/CloudTV`。嵌套目录、转存和播放还没接。
+- 百度下载地址侦察（还没接界面）：已登录会话下 `GET /api/filemetas?target=["<路径>"]&dlink=1&web=5` 能取得 dlink；它 302 到 baidupcs 签名地址，带 Range 跟随后返回 HTTP 206（已用账号内一个文件验证）。带 `origin=dlna` 的旧路径会 403，不使用。下一步是把 dlink 交给 `HttpRangeStream` + mpv。
+- 另外把 PanSou 里 5 个能产出 Baidu 链接的插件（aikanzy、hdmoli、nsgame、pan666、rrbt）编进测试 binary，试了「流浪地球2」「庆余年」两个关键词；这些插件返回 0 或 -1，没有产出 Baidu 分享。该实验 binary 没保留，当前仍是原来的 PanSou。百度搜索索引本身偏少。
 - 完整数据（包括实际哈希、文件、检查明细）以 [smoke-report.json](artifacts/screenshots/smoke-report.json) 为准。
 
 在线字幕检查：OpenSubtitles 返回 40 条字幕（其中 2 条中文）；自动选择并下载第一条中文字幕，加载到 mpv 后检查到外挂字幕已选中。
