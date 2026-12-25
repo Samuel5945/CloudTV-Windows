@@ -7,6 +7,9 @@ public sealed class CloudShareFile
     public required string Provider { get; init; }
     public string Path { get; init; } = string.Empty;
     public long Size { get; init; }
+    public string Fid { get; init; } = string.Empty;
+    public string FidToken { get; init; } = string.Empty;
+    public string ParentId { get; init; } = string.Empty;
 
     public string SizeText
     {

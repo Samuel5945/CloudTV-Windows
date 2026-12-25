@@ -103,7 +103,16 @@ public static class CloudShareService
                     : 0;
                 if (IsVideo(name) && size > 5 * 1024 * 1024)
                 {
-                    files.Add(new CloudShareFile { Name = name, Provider = "quark", Path = path, Size = size });
+                    files.Add(new CloudShareFile
+                    {
+                        Name = name,
+                        Provider = "quark",
+                        Path = path,
+                        Size = size,
+                        Fid = fid,
+                        FidToken = ReadString(item, "share_fid_token"),
+                        ParentId = parent,
+                    });
                 }
             }
         }
@@ -188,7 +197,15 @@ public static class CloudShareService
                         : 0;
                     if (IsVideo(name) && size > 5 * 1024 * 1024)
                     {
-                        files.Add(new CloudShareFile { Name = name, Provider = "aliyun", Path = path, Size = size });
+                        files.Add(new CloudShareFile
+                        {
+                            Name = name,
+                            Provider = "aliyun",
+                            Path = path,
+                            Size = size,
+                            Fid = fid,
+                            ParentId = parent,
+                        });
                     }
                 }
 

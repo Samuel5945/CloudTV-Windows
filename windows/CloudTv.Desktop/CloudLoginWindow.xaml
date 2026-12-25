@@ -53,7 +53,7 @@
                     Padding="16,8,16,8" />
                 <Button
                     x:Name="SaveButton"
-                    Content="我已登录，保存会话"
+                    Content="手动保存并关闭"
                     Click="Save_Click"
                     Style="{StaticResource PrimaryButtonStyle}" />
             </StackPanel>
