@@ -17,7 +17,7 @@
 - **夸克 / 百度登录**：设置 →「网盘连接」里，夸克网盘 / 百度网盘的「扫码登录」会打开内嵌 WebView2 登录窗（pan.quark.cn / pan.baidu.com）。在网页里用 App 扫码登录后，会自动检测登录、保存会话 cookie 并关闭窗口。会话写入本机 `cloud-session.json`；可以「重新登录」或「断开」。阿里云盘登录暂未接入；cookie 之后的转存 / 播放 API 还没接。
 - **真实播放**：MonoTorrent 取得磁力元数据、只对选中的视频文件设高优先级、按需下载；应用内置的 `RangeHttpServer` 在 `127.0.0.1` 上提供带随机令牌的 HTTP Range 流，**mpv 通过 `--wid` 嵌在播放页的视频区域**里。不是预告片，也不是模拟进度。
 - **播放界面**：播放 / 暂停、可拖动的进度条、时间显示、结束重播；加载阶段会显示「获取种子元数据 → 选择视频文件 → 启动播放器 → 缓冲画面」以及连接数、下载速度、缓存进度。失败时有「重试」和「换一个片源」。
-- **字幕 / 音轨**：播放页右上角「字幕 / 音轨」可以选择内封字幕轨道或关闭字幕，可以切换音轨；可以加载外挂 `.srt / .ass / .ssa / .vtt`，用「提前 / 延后 0.1 秒」调整 `sub-delay` 并归零；如果 mpv 没有默认选中字幕且有中文轨道，会尝试自动选中。还可以搜索 OpenSubtitles 在线字幕（中文优先），选择后下载并加载到 mpv。
+- **字幕 / 音轨**：播放页右上角「字幕 / 音轨」可以选择内封字幕轨道或关闭字幕，可以切换音轨；可以加载外挂 `.srt / .ass / .ssa / .vtt`，用「提前 / 延后 0.1 秒」调整 `sub-delay` 并归零；如果 mpv 没有默认选中字幕且有中文轨道，会尝试自动选中。还可以搜索 OpenSubtitles 在线字幕（中文优先），选择后下载并加载到 mpv。 另有「播放速度」0.75× / 1.0× / 1.25× / 1.5× / 2.0×，通过 mpv 的 speed 属性生效。
 - **剧集**：详情页选季 / 选集后重新查源（本地片单的剧集有准确季数，在线剧集默认 1–10 季 × 1–30 集）。Torrentio 的季包也能在获取元数据后按 `SxxExx` 找到对应视频文件。
 - **设置**：自动播放、硬件解码（`mpv --hwdec=auto-safe` / `--hwdec=no`，下一部片源生效）、Torrentio / Knaben / 阿里云盘分享 / 夸克网盘分享 / 百度网盘分享开关会真实生效；自动字幕对齐仍是偏好占位。网盘连接页面可以为夸克 / 百度打开扫码登录，阿里云盘仍标注未接入。
 - **收藏 / 历史**：本地持久化。历史记录保存片源标签、大小、季集；「再次选源」回到详情页重新走真实搜索。
@@ -57,7 +57,7 @@ pwsh .\tools\run-smoke.ps1
 
 - 需要网络与 P2P；会真实连接 BitTorrent 节点（测试片源是 CC-BY 的 Sintel，约 557 MB，验证只下载开头少量分片）。如不准备使用 P2P，请不要运行这一步。
 - 单次约 1–4 分钟（取决于节点发现速度）。某个候选在 60 秒内没取到种子元数据时，脚本会自动换下一个候选，最多 3 个。
-- 成功标准：28 项检查全部通过。产物在 `artifacts\screenshots`：23 张界面截图、`smoke-report.json`，以及 `16-player-live.png`（真实窗口抓屏，能看到 mpv 正在播放的画面与测试字幕）。
+- 成功标准：29 项检查全部通过。产物在 `artifacts\screenshots`：23 张界面截图、`smoke-report.json`，以及 `16-player-live.png`（真实窗口抓屏，能看到 mpv 正在播放的画面与测试字幕）。
 - 上一次验证结果见 [smoke-report.json](artifacts/screenshots/smoke-report.json)；截图的说明见下面「截图」。
 
 另有独立的 torrent 流探测工具：`windows\tools\TorrentProbe`（`dotnet run --project tools\TorrentProbe -- "<magnet>" <cache> 90`），用于单独验证 MonoTorrent 元数据 + Range 服务器。
@@ -89,7 +89,7 @@ windows/
 │  │  ├─ PanSouShareService.cs   PanSou Windows sidecar：阿里 / 夸克 / 百度公开分享搜索
 │  │  ├─ CloudShareService.cs    夸克 / 阿里网盘匿名解析：分享 token → 目录 → 视频文件列表
 │  │  ├─ CloudCredentialStore.cs 夸克 / 百度登录会话 cookie 的本机存储
-│  │  ├─ SmokeRunner.cs          28 项真实端到端检查与截图
+│  │  ├─ SmokeRunner.cs          29 项真实端到端检查与截图
 │  │  └─ TorrentDiagnostics.cs   --torrent-test 开发诊断
 │  └─ Assets/
 │     ├─ Data/catalog.json       15 条本地精选（中文标题 / 简介 / 演职员）
@@ -127,7 +127,7 @@ windows/
 
 ## 验证结果
 
-最近一次 `run-smoke.ps1`（2026-12-26，Windows 10 22H2 x64 / 19045 / 200% DPI）**28/28 项通过**，23 张截图：
+最近一次 `run-smoke.ps1`（2026-12-26，Windows 10 22H2 x64 / 19045 / 200% DPI）**29/29 项通过**，23 张截图：
 
 - 本地「沙丘」搜索；TMDB 中文在线搜索「沙丘」（19 条在线结果）、「教父」（找到 `tt0068646`）；本地科幻筛选 7 部；空结果状态。
 - 在线「教父」详情（中文标题、简介、海报）；真实磁力搜索 24 条候选；《星际穿越》真实磁力 24 条候选；默认按做种数排序；切到画质优先后 `topScore=84`；收藏持久化。

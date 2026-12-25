@@ -121,6 +121,7 @@ public sealed partial class PlayerPage : Page
         {
             SubtitleCombo.Items.Clear();
             AudioCombo.Items.Clear();
+            SpeedCombo.SelectedIndex = 1;
         }
         finally
         {
@@ -538,6 +539,21 @@ public sealed partial class PlayerPage : Page
         if (AudioCombo.SelectedItem is ComboBoxItem { Tag: int id })
         {
             await _mpv.SelectTrackAsync("audio", id);
+        }
+    }
+
+    private async void SpeedCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_settingTrackCombos || _mpv is null)
+        {
+            return;
+        }
+
+        if (SpeedCombo.SelectedItem is ComboBoxItem { Tag: string value } &&
+            double.TryParse(value, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var speed))
+        {
+            await _mpv.SetSpeedAsync(speed);
         }
     }
 
@@ -1018,6 +1034,20 @@ public sealed partial class PlayerPage : Page
         UpdateSubtitleDelayText();
         return Math.Abs(actual - seconds) < 0.06;
     }
+
+    internal async Task<bool> SetSpeedForSmokeAsync(double speed)
+    {
+        var mpv = _mpv;
+        if (mpv is null || !await mpv.SetSpeedAsync(speed))
+        {
+            return false;
+        }
+
+        return Math.Abs(await mpv.GetSpeedAsync() - speed) < 0.02;
+    }
+
+    internal async Task<double> GetSpeedForSmokeAsync() =>
+        _mpv is null ? 0 : await _mpv.GetSpeedAsync();
 
     internal async Task<(int Total, int Chinese)> SearchOnlineSubtitlesForSmokeAsync()
     {

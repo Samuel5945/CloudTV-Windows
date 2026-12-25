@@ -309,6 +309,12 @@ public static class SmokeRunner
                             "在线字幕可下载并加载到 mpv",
                             onlineApplied,
                             $"applied={onlineApplied}"));
+                        var speedOk = await player.SetSpeedForSmokeAsync(1.5);
+                        checks.Add(new Check(
+                            "播放速度可调（1.5×）",
+                            speedOk,
+                            $"speed={await player.GetSpeedForSmokeAsync():0.00}"));
+                        await player.SetSpeedForSmokeAsync(1);
                         checks.Add(new Check(
                             "mpv 返回有效时长与播放进度",
                             player.DurationForSmoke > 0 && player.PositionForSmoke > 0.05,
