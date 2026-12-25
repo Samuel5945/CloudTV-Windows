@@ -20,7 +20,7 @@
 - **设置**：自动播放、硬件解码（`mpv --hwdec=auto-safe` / `--hwdec=no`，下一部片源生效）、Torrentio / Knaben / 阿里云盘分享 / 夸克网盘分享 / 百度网盘分享开关会真实生效；自动字幕对齐仍是偏好占位。网盘连接页面可以为夸克 / 百度打开扫码登录，阿里云盘仍标注未接入。
 - **收藏 / 历史**：本地持久化。历史记录保存片源标签、大小、季集；「再次选源」回到详情页重新走真实搜索。
 
-仍**没有**接入的部分：阿里云盘账号登录 / 转存播放；自动字幕对齐；安装器和代码签名；百度公开分享的搜索索引仍偏少。请继续看「边界」。
+仍**没有**接入的部分：阿里云盘账号登录 / 转存播放；自动字幕对齐；安装器和代码签名。请继续看「边界」。
 
 ## 运行
 
@@ -139,6 +139,7 @@ windows/
 - 百度转存：用同一个真实分享测试，`share/transfer` 成功把 S01E02 转存到账号的 `/CloudTV/`（to_fs_id 647017157949084）。
 - 百度视频播放已通：普通的 `/api/filemetas` dlink 对转存后的视频返回 403（hitcode 119），改用 `api/mediainfo?type=VideoURL&...&dlink=1&media=1&origin=dlna`（UA 用 `netdisk`）拿到 dlink，302 → 签名地址 → HttpRangeStream Range 读取。mpv 实测该集时长 2708 秒、位置 0.1s → 3.6s；截图 `artifacts/baidu-play-verify.png`（测试标题用的是「星际穿越」，文件信息显示 S01E02 / 1.7 GB）。
 - 另外把 PanSou 里 5 个能产出 Baidu 链接的插件（aikanzy、hdmoli、nsgame、pan666、rrbt）编进测试 binary，试了「流浪地球2」「庆余年」两个关键词；这些插件返回 0 或 -1，没有产出 Baidu 分享。该实验 binary 没保留，当前仍是原来的 PanSou。百度搜索索引本身偏少。
+- 百度分享搜索补齐：`SearchBaiduShares` 开启时，除了本地 PanSou sidecar，还会调用 PanSou 官网公共 API `https://so.252035.xyz/api/search?kw=<关键词>&cloud_types=baidu`（返回 `merged_by_type.baidu`），与本地结果按 URL 去重合并。`--pansou-web-verify 甄嬛传` 实测拿到 `baidu=1` 条（`pan.baidu.com`、带密码、备注「后宫·甄嬛传」）。关闭百度来源开关时不会调用该 API。来源是公开第三方服务，可能限流或变化。
 - 完整数据（包括实际哈希、文件、检查明细）以 [smoke-report.json](artifacts/screenshots/smoke-report.json) 为准。
 
 在线字幕检查：OpenSubtitles 返回 40 条字幕（其中 2 条中文）；自动选择并下载第一条中文字幕，加载到 mpv 后检查到外挂字幕已选中。
@@ -189,7 +190,7 @@ windows/
 - 下载缓存不会自动清理；在 `%LOCALAPPDATA%\CloudTV\torrents`（或回退的 `profile\torrents`）下，自己删掉对应目录即可；`online-cache.json` / `state.json` 也可以直接删掉重置。
 - 目前只验证 x64 Windows 10 22H2。没有在 Windows 11、ARM64、HDR 显示链路上验证。
 
-下一步优先级：阿里云盘登录 / 转存 → 自动字幕对齐 → 百度搜索索引补充 → 缓存清理与下载管理 → 签名安装包和更新。
+下一步优先级：阿里云盘登录 / 转存 → 自动字幕对齐 → 缓存清理与下载管理 → 签名安装包和更新。
 
 ## 开发小工具
 

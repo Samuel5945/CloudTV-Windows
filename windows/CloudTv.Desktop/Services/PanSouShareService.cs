@@ -14,6 +14,11 @@ namespace CloudTv.Desktop.Services;
 public static class PanSouShareService
 {
     private static readonly SemaphoreSlim Gate = new(1, 1);
+    private static readonly HttpClient PublicWebHttp = new(
+        new HttpClientHandler { AutomaticDecompression = System.Net.DecompressionMethods.All })
+    {
+        Timeout = TimeSpan.FromSeconds(30),
+    };
 
     public static bool AnyShareSearchEnabled(AppSettings settings) =>
         settings.SearchAliyunShares || settings.SearchQuarkShares || settings.SearchBaiduShares;
@@ -39,7 +44,22 @@ public static class PanSouShareService
             return [];
         }
 
-        var all = await SearchRawAsync(keyword, storageRoot, token);
+        var all = new List<CloudShare>(await SearchRawAsync(keyword, storageRoot, token));
+        if (settings.SearchBaiduShares)
+        {
+            // The local plugin bundle rarely returns Baidu links. The public
+            // PanSou web API (same project, so.252035.xyz) returns much better
+            // Baidu coverage; merge it and let the URL/provider caps dedupe.
+            try
+            {
+                all.AddRange(await SearchPublicBaiduAsync(keyword, token));
+            }
+            catch (Exception ex)
+            {
+                App.Log("PanSou public Baidu search failed: " + ex.Message);
+            }
+        }
+
         var perProvider = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var result = new List<CloudShare>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -66,6 +86,46 @@ public static class PanSouShareService
         }
 
         return result;
+    }
+
+    private static async Task<IReadOnlyList<CloudShare>> SearchPublicBaiduAsync(
+        string keyword, CancellationToken token)
+    {
+        using var response = await PublicWebHttp.GetAsync(
+            "https://so.252035.xyz/api/search?kw=" + Uri.EscapeDataString(keyword) + "&cloud_types=baidu",
+            token);
+        response.EnsureSuccessStatusCode();
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(token));
+        if (!document.RootElement.TryGetProperty("data", out var data) ||
+            !data.TryGetProperty("merged_by_type", out var merged) ||
+            !merged.TryGetProperty("baidu", out var entries) ||
+            entries.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        var shares = new List<CloudShare>();
+        foreach (var entry in entries.EnumerateArray())
+        {
+            var url = ReadString(entry, "url");
+            if (string.IsNullOrWhiteSpace(url) ||
+                !Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+                uri.Host is not ("pan.baidu.com" or "yun.baidu.com"))
+            {
+                continue;
+            }
+
+            shares.Add(new CloudShare
+            {
+                Provider = "baidu",
+                Url = url,
+                Password = ReadString(entry, "password") ?? string.Empty,
+                Note = (ReadString(entry, "note") ?? string.Empty).Trim(),
+                Source = (ReadString(entry, "source") ?? string.Empty).Trim(),
+            });
+        }
+
+        return shares;
     }
 
     private static async Task<IReadOnlyList<CloudShare>> SearchRawAsync(

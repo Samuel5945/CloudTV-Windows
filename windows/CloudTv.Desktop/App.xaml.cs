@@ -125,6 +125,39 @@ public partial class App : Application
             return;
         }
 
+        var pansouWebIndex = Array.IndexOf(commandLine, "--pansou-web-verify");
+        if (pansouWebIndex >= 0 && pansouWebIndex + 1 < commandLine.Length)
+        {
+            Shell = new MainWindow();
+            Shell.Activate();
+            Shell.Navigate("home");
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    var shares = await PanSouShareService.SearchAsync(
+                        new MediaItem { Title = commandLine[pansouWebIndex + 1] },
+                        new AppSettings(),
+                        StorageRoot);
+                    App.Log($"PansouWebVerify count={shares.Count} baidu={shares.Count(share => share.Provider == "baidu")}");
+                    var first = shares.FirstOrDefault(share => share.Provider == "baidu");
+                    if (first is not null)
+                    {
+                        App.Log($"PansouWebVerify firstHost={new Uri(first.Url).Host} pwd={(first.Password.Length > 0)} note={first.Note}");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    App.Log("PansouWebVerify FAILED " + ex);
+                }
+                finally
+                {
+                    Environment.Exit(0);
+                }
+            });
+            return;
+        }
+
         var cloudLoginIndex = Array.IndexOf(commandLine, "--cloud-login");
         if (cloudLoginIndex >= 0 && cloudLoginIndex + 1 < commandLine.Length)
         {
