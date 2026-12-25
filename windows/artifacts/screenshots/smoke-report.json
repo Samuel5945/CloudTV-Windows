@@ -1,7 +1,7 @@
 {
   "app": "CloudTV for Windows 0.7.0",
-  "startedAt": "2026-12-26T05:45:50.9124054+08:00",
-  "completedAt": "2026-12-26T05:49:04.4161194+08:00",
+  "startedAt": "2026-12-26T05:51:15.4043144+08:00",
+  "completedAt": "2026-12-26T05:54:09.8672810+08:00",
   "catalog": {
     "items": 15,
     "movies": 11,
@@ -127,7 +127,7 @@
     {
       "Name": "mpv 返回有效时长与播放进度",
       "Pass": true,
-      "Detail": "position=9.3s duration=888.0s"
+      "Detail": "position=8.9s duration=888.0s"
     },
     {
       "Name": "真实播放写入历史记录",
@@ -147,12 +147,7 @@
     {
       "Name": "关闭夸克网盘分享后不再返回夸克链接",
       "Pass": true,
-      "Detail": "count=4, providers=[aliyun,baidu]"
-    },
-    {
-      "Name": "阿里云盘分享可匿名解析出真实视频文件",
-      "Pass": true,
-      "Detail": "files=1"
+      "Detail": "count=3, providers=[baidu]"
     }
   ],
   "screenshots": [
@@ -194,7 +189,7 @@
       "SizeText": "137 MB",
       "Season": 0,
       "Episode": 0,
-      "watchedAt": "2026-12-26T05:47:52.4453607+08:00"
+      "watchedAt": "2026-12-26T05:53:17.3519940+08:00"
     }
   ],
   "passed": true

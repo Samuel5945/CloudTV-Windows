@@ -7,8 +7,8 @@ namespace CloudTv.Desktop.Services;
 
 /// <summary>
 /// Runs the bundled PanSou Windows sidecar (same pinned upstream revision and
-/// patches as the Android build) to find public share links for Aliyun / Quark /
-/// Baidu. This is share discovery only: resolving a share into account files,
+/// patches as the Android build) to find public share links for Quark / Baidu.
+/// This is share discovery only: resolving a share into account files,
 /// transfer and in-app playback are not implemented here.
 /// </summary>
 public static class PanSouShareService
@@ -21,7 +21,7 @@ public static class PanSouShareService
     };
 
     public static bool AnyShareSearchEnabled(AppSettings settings) =>
-        settings.SearchAliyunShares || settings.SearchQuarkShares || settings.SearchBaiduShares;
+        settings.SearchQuarkShares || settings.SearchBaiduShares;
 
     public static async Task<IReadOnlyList<CloudShare>> SearchAsync(
         MediaItem item,
@@ -30,7 +30,6 @@ public static class PanSouShareService
         CancellationToken token = default)
     {
         var enabled = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (settings.SearchAliyunShares) enabled.Add("aliyun");
         if (settings.SearchQuarkShares) enabled.Add("quark");
         if (settings.SearchBaiduShares) enabled.Add("baidu");
         if (enabled.Count == 0)
@@ -212,7 +211,7 @@ public static class PanSouShareService
         foreach (var typeProperty in merged.EnumerateObject())
         {
             var provider = typeProperty.Name.ToLowerInvariant();
-            if (provider is not ("aliyun" or "quark" or "baidu") ||
+            if (provider is not ("quark" or "baidu") ||
                 typeProperty.Value.ValueKind != JsonValueKind.Array)
             {
                 continue;

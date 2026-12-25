@@ -395,7 +395,7 @@ public sealed partial class DetailPage : Page
         if (!any)
         {
             CloudShareSubtitle.Text = "网盘分享搜索已在设置中全部关闭。";
-            CloudShareMessage.Text = "在「设置 → 片源搜索来源」中开启阿里云盘 / 夸克 / 百度中的至少一个。";
+            CloudShareMessage.Text = "在「设置 → 片源搜索来源」中开启夸克网盘 / 百度中的至少一个。";
             CloudShareMessage.Visibility = Visibility.Visible;
         }
     }
@@ -584,11 +584,6 @@ public sealed partial class DetailPage : Page
         {
             provider = "quark";
         }
-        else if (url.Contains("alipan.com", StringComparison.OrdinalIgnoreCase) ||
-                 url.Contains("aliyundrive.com", StringComparison.OrdinalIgnoreCase))
-        {
-            provider = "aliyun";
-        }
         else if (url.Contains("pan.baidu.com", StringComparison.OrdinalIgnoreCase) ||
                  url.Contains("yun.baidu.com", StringComparison.OrdinalIgnoreCase))
         {
@@ -596,7 +591,7 @@ public sealed partial class DetailPage : Page
         }
         else
         {
-            ShowNotice("目前只支持阿里云盘、夸克网盘和百度网盘的分享链接。", InfoBarSeverity.Warning);
+            ShowNotice("目前只支持夸克网盘和百度网盘的分享链接。", InfoBarSeverity.Warning);
             return;
         }
 
@@ -643,7 +638,7 @@ public sealed partial class DetailPage : Page
 
         if (file.Provider is not ("quark" or "baidu"))
         {
-            ShowNotice("目前只接入了夸克网盘和百度网盘的转存与播放；阿里云盘还在后续计划里。", InfoBarSeverity.Warning);
+            ShowNotice("目前只接入了夸克网盘和百度网盘的转存与播放。", InfoBarSeverity.Warning);
             return;
         }
 

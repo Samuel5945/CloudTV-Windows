@@ -243,27 +243,6 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <TextBlock
-                                Text="阿里云盘分享"
-                                FontSize="13.5"
-                                Foreground="{StaticResource TextPrimaryBrush}"
-                                VerticalAlignment="Center" />
-                            <ToggleSwitch
-                                x:Name="AliyunShareSwitch"
-                                Grid.Column="1"
-                                Tag="aliyunshare"
-                                OnContent=""
-                                OffContent=""
-                                MinWidth="0"
-                                VerticalAlignment="Center"
-                                Toggled="Setting_Toggled" />
-                        </Grid>
-
-                        <Grid ColumnSpacing="16">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock
                                 Text="夸克网盘分享"
                                 FontSize="13.5"
                                 Foreground="{StaticResource TextPrimaryBrush}"
@@ -305,7 +284,7 @@
                             CornerRadius="10"
                             Padding="12,9">
                             <TextBlock
-                                Text="阿里云盘、夸克网盘、百度网盘的公开分享搜索由 PanSou 提供并可独立关闭；账号登录、转存、内置播放尚未接入。"
+                                Text="夸克网盘、百度网盘的公开分享搜索由 PanSou 提供并可独立关闭；账号登录、转存、内置播放已接入夸克 / 百度。"
                                 FontSize="12"
                                 Foreground="{StaticResource TextTertiaryBrush}"
                                 TextWrapping="Wrap"
@@ -337,54 +316,13 @@
                                     FontWeight="SemiBold"
                                     Foreground="{StaticResource TextPrimaryBrush}" />
                                 <TextBlock
-                                    Text="夸克 / 百度可在应用内扫码登录；登录会话 cookie 只保存在本机。阿里云盘登录暂未接入。"
+                                    Text="夸克 / 百度可在应用内扫码登录；登录会话 cookie 只保存在本机。"
                                     FontSize="12"
                                     Foreground="{StaticResource TextTertiaryBrush}" />
                             </StackPanel>
                         </StackPanel>
 
                         <Border Height="1" Background="{StaticResource HairlineBrush}" />
-
-                        <Grid ColumnSpacing="12">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="34" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <Border
-                                Width="32"
-                                Height="32"
-                                CornerRadius="9"
-                                Background="#FF2F62FF"
-                                VerticalAlignment="Center">
-                                <TextBlock
-                                    Text="阿"
-                                    FontSize="14"
-                                    FontWeight="SemiBold"
-                                    Foreground="White"
-                                    HorizontalAlignment="Center"
-                                    VerticalAlignment="Center" />
-                            </Border>
-                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                                <TextBlock
-                                    Text="阿里云盘"
-                                    FontSize="14"
-                                    FontWeight="SemiBold"
-                                    Foreground="{StaticResource TextPrimaryBrush}" />
-                                <TextBlock
-                                    Text="转存到 TVCloud 目录，并获取原画直链。"
-                                    FontSize="12"
-                                    Foreground="{StaticResource TextTertiaryBrush}" />
-                            </StackPanel>
-                            <Border
-                                Grid.Column="2"
-                                Background="#FF16273E"
-                                CornerRadius="7"
-                                Padding="9,4"
-                                VerticalAlignment="Center">
-                                <TextBlock Text="未接入" FontSize="11.5" Foreground="{StaticResource TextTertiaryBrush}" />
-                            </Border>
-                        </Grid>
 
                         <Grid ColumnSpacing="12">
                             <Grid.ColumnDefinitions>
@@ -511,7 +449,7 @@
                             CornerRadius="10"
                             Padding="12,9">
                             <TextBlock
-                                Text="边界：夸克 / 百度可保存登录会话；转存、本机媒体中转与内置播放尚未接入；阿里云盘登录暂未接入。"
+                                Text="边界：夸克 / 百度可保存登录会话；转存、本机媒体中转与内置播放已接入夸克 / 百度。"
                                 FontSize="12"
                                 Foreground="{StaticResource TextSecondaryBrush}"
                                 TextWrapping="Wrap"

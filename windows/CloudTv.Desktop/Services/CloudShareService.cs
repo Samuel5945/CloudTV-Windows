@@ -7,9 +7,8 @@ using CloudTv.Desktop.Models;
 namespace CloudTv.Desktop.Services;
 
 /// <summary>
-/// Resolves public share links anonymously (no account cookie) into a file list.
-/// Quark and Aliyun are implemented with the same web endpoints the Android
-/// client uses. Baidu share parsing and account login / transfer are not here.
+/// Resolves public share links into a file list. Quark is resolved anonymously,
+/// Baidu uses the logged-in share-page flow (see BaiduShareService).
 /// </summary>
 public static class CloudShareService
 {
@@ -35,7 +34,6 @@ public static class CloudShareService
         return share.Provider switch
         {
             "quark" => await ListQuarkAsync(share, token),
-            "aliyun" => await ListAliyunAsync(share, token),
             "baidu" => await BaiduShareService.ListFilesAsync(share, token),
             _ => throw new NotSupportedException("这个网盘分享的文件解析尚未接入。"),
         };
@@ -115,107 +113,6 @@ public static class CloudShareService
                         ParentId = parent,
                         Share = share,
                     });
-                }
-            }
-        }
-
-        return files.OrderByDescending(file => file.Size).Take(80).ToList();
-    }
-
-    private static async Task<List<CloudShareFile>> ListAliyunAsync(CloudShare share, CancellationToken token)
-    {
-        var shareId = GetShareId(share.Url, "aliyun");
-        var password = GetPassword(share);
-        var headers = new Dictionary<string, string>
-        {
-            ["Referer"] = "https://www.alipan.com/",
-            ["X-Canary"] = "client=web,app=share,version=v2.3.1",
-        };
-
-        var tokenJson = await PostJsonAsync(
-            "https://api.alipan.com/v2/share_link/get_share_token",
-            new { share_id = shareId, share_pwd = password },
-            headers,
-            token);
-        var shareToken = ReadString(tokenJson.RootElement, "share_token")
-                         ?? throw new InvalidOperationException("阿里云盘没有返回分享 token（可能分享已失效或提取码错误）。");
-        headers["X-Share-Token"] = shareToken;
-
-        var files = new List<CloudShareFile>();
-        var queue = new Queue<(string Parent, string Path)>();
-        queue.Enqueue(("root", string.Empty));
-        var visited = 0;
-
-        while (queue.Count > 0 && visited < 14)
-        {
-            token.ThrowIfCancellationRequested();
-            var (parent, path) = queue.Dequeue();
-            visited++;
-            var marker = string.Empty;
-            for (var page = 0; page < 3; page++)
-            {
-                var listJson = await PostJsonAsync(
-                    "https://api.alipan.com/adrive/v3/file/list",
-                    new
-                    {
-                        share_id = shareId,
-                        parent_file_id = parent,
-                        limit = 100,
-                        order_by = "name",
-                        order_direction = "ASC",
-                        marker,
-                    },
-                    headers,
-                    token);
-
-                if (!listJson.RootElement.TryGetProperty("items", out var items) ||
-                    items.ValueKind != JsonValueKind.Array)
-                {
-                    break;
-                }
-
-                foreach (var item in items.EnumerateArray())
-                {
-                    var name = ReadString(item, "name") ?? string.Empty;
-                    var fid = ReadString(item, "file_id") ?? string.Empty;
-                    if (fid.Length == 0 || name.Length == 0)
-                    {
-                        continue;
-                    }
-
-                    var isDirectory = string.Equals(ReadString(item, "type"), "folder", StringComparison.OrdinalIgnoreCase);
-                    if (isDirectory)
-                    {
-                        if (visited < 14)
-                        {
-                            queue.Enqueue((fid, path + name + "/"));
-                        }
-
-                        continue;
-                    }
-
-                    var size = item.TryGetProperty("size", out var sizeElement) && sizeElement.TryGetInt64(out var sizeValue)
-                        ? sizeValue
-                        : 0;
-                    if (IsVideo(name) && size > 5 * 1024 * 1024)
-                    {
-                        files.Add(new CloudShareFile
-                        {
-                            Name = name,
-                            Provider = "aliyun",
-                            Path = path,
-                            Size = size,
-                            Fid = fid,
-                            ParentId = parent,
-                            Share = share,
-                        });
-                    }
-                }
-
-                marker = ReadString(listJson.RootElement, "next_marker") ?? string.Empty;
-                if (marker.Length == 0)
-                {
-                    break;
                 }
             }
         }

@@ -172,7 +172,7 @@ public static class SmokeRunner
             checks.Add(new Check(
                 "PanSou 网盘分享搜索返回公开分享链接",
                 cloudShareCount > 0 &&
-                cloudShareProviders.All(provider => provider is "aliyun" or "quark" or "baidu"),
+                cloudShareProviders.All(provider => provider is "quark" or "baidu"),
                 $"count={cloudShareCount}, providers=[{string.Join(",", cloudShareProviders)}]"));
             detail.ScrollToBottomForSmoke();
             await Task.Delay(600);
@@ -380,34 +380,6 @@ public static class SmokeRunner
                         filteredShares.All(share => share.Provider != "quark"),
                         $"count={filteredShares.Count}, providers=[{string.Join(",", filteredShares.Select(share => share.Provider).Distinct())}]"));
 
-                    var wanderingEarth2 = new MediaItem
-                    {
-                        Id = "smoke-wandering-earth-2",
-                        Title = "流浪地球2",
-                        OriginalTitle = "The Wandering Earth II",
-                        Year = 2023,
-                    };
-                    var wanderingShares = await PanSouShareService.SearchAsync(
-                        wanderingEarth2, App.Store.State.Settings, App.StorageRoot);
-                    var aliyunShare = wanderingShares.FirstOrDefault(share => share.Provider == "aliyun");
-                    if (aliyunShare is not null)
-                    {
-                        try
-                        {
-                            var aliyunFiles = await CloudShareService.ListFilesAsync(aliyunShare);
-                            checks.Add(new Check(
-                                "阿里云盘分享可匿名解析出真实视频文件",
-                                aliyunFiles.Count > 0,
-                                $"files={aliyunFiles.Count}"));
-                        }
-                        catch (Exception ex)
-                        {
-                            checks.Add(new Check(
-                                "阿里云盘分享可匿名解析出真实视频文件",
-                                false,
-                                ex.Message));
-                        }
-                    }
                 }
 
                 App.Store.State.Settings.EnableKnaben = true;

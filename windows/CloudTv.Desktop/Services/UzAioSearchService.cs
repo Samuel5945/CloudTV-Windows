@@ -28,9 +28,7 @@ public static class UzAioSearchService
 
     private const string DetailReadyScript =
         "(document.body && (document.body.innerText.includes('pan.baidu.com') || " +
-        "document.body.innerText.includes('pan.quark.cn') || " +
-        "document.body.innerText.includes('alipan.com') || " +
-        "document.body.innerText.includes('aliyundrive.com'))) === true";
+        "document.body.innerText.includes('pan.quark.cn'))) === true";
 
     public static async Task<IReadOnlyList<CloudShare>> SearchAsync(
         string keyword,
@@ -122,7 +120,6 @@ public static class UzAioSearchService
             {
                 "pan.baidu.com" or "yun.baidu.com" => "baidu",
                 "pan.quark.cn" => "quark",
-                "alipan.com" or "www.alipan.com" or "aliyundrive.com" or "www.aliyundrive.com" => "aliyun",
                 _ => null,
             };
             if (provider is null || !uri.AbsolutePath.Contains("/s/", StringComparison.OrdinalIgnoreCase))

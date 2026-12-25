@@ -25,7 +25,6 @@ public sealed partial class SettingsPage : Page
         AutoPlaySwitch.IsOn = settings.AutoPlay;
         TorrentioSwitch.IsOn = settings.EnableTorrentio;
         KnabenSwitch.IsOn = settings.EnableKnaben;
-        AliyunShareSwitch.IsOn = settings.SearchAliyunShares;
         QuarkShareSwitch.IsOn = settings.SearchQuarkShares;
         BaiduShareSwitch.IsOn = settings.SearchBaiduShares;
         _loading = false;
@@ -57,9 +56,6 @@ public sealed partial class SettingsPage : Page
                 break;
             case "knaben":
                 settings.EnableKnaben = toggle.IsOn;
-                break;
-            case "aliyunshare":
-                settings.SearchAliyunShares = toggle.IsOn;
                 break;
             case "quarkshare":
                 settings.SearchQuarkShares = toggle.IsOn;
