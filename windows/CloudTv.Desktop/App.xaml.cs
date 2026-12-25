@@ -158,6 +158,20 @@ public partial class App : Application
             return;
         }
 
+        var uzWebIndex = Array.IndexOf(commandLine, "--uzweb-verify");
+        if (uzWebIndex >= 0 && uzWebIndex + 1 < commandLine.Length)
+        {
+            _ = RunUzWebVerifyAsync(commandLine[uzWebIndex + 1]);
+            return;
+        }
+
+        var uzAioIndex = Array.IndexOf(commandLine, "--uzaio-verify");
+        if (uzAioIndex >= 0 && uzAioIndex + 1 < commandLine.Length)
+        {
+            _ = RunUzAioVerifyAsync(commandLine[uzAioIndex + 1]);
+            return;
+        }
+
         var cloudLoginIndex = Array.IndexOf(commandLine, "--cloud-login");
         if (cloudLoginIndex >= 0 && cloudLoginIndex + 1 < commandLine.Length)
         {
@@ -288,6 +302,51 @@ public partial class App : Application
         catch (Exception ex)
         {
             App.Log("BaiduVerify FAILED " + ex);
+        }
+        finally
+        {
+            Environment.Exit(0);
+        }
+    }
+
+    private static async Task RunUzWebVerifyAsync(string url)
+    {
+        try
+        {
+            App.Log("UzWebVerify start");
+            var window = new WebFetchWindow();
+            window.Activate();
+            await Task.Delay(500);
+            var html = await window.FetchHtmlAsync(url, token: CancellationToken.None);
+            var title = System.Text.RegularExpressions.Regex.Match(html, "<title[^>]*>([^<]+)</title>").Groups[1].Value;
+            App.Log($"UzWebVerify len={html.Length} title={title} modules={System.Text.RegularExpressions.Regex.Matches(html, "module-search-item").Count} baidu={System.Text.RegularExpressions.Regex.Matches(html, "pan\\.baidu\\.com").Count}");
+            File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "uzweb-verify.html"), html);
+        }
+        catch (Exception ex)
+        {
+            App.Log("UzWebVerify FAILED " + ex);
+        }
+        finally
+        {
+            Environment.Exit(0);
+        }
+    }
+
+    private static async Task RunUzAioVerifyAsync(string keyword)
+    {
+        try
+        {
+            App.Log("UzAioVerify start " + keyword);
+            var shares = await UzAioSearchService.SearchAsync(keyword);
+            App.Log($"UzAioVerify count={shares.Count} providers={string.Join(',', shares.Select(share => share.Provider).Distinct())}");
+            foreach (var share in shares.Take(4))
+            {
+                App.Log($"UzAioVerify {share.Provider} host={new Uri(share.Url).Host} pwd={share.Password.Length > 0} note={share.Note} source={share.Source}");
+            }
+        }
+        catch (Exception ex)
+        {
+            App.Log("UzAioVerify FAILED " + ex);
         }
         finally
         {

@@ -25,6 +25,7 @@ public sealed partial class DetailPage : Page
     private int _cloudShareGeneration;
     private CancellationTokenSource? _cloudFilesCts;
     private int _cloudFilesGeneration;
+    private CancellationTokenSource? _uzAioCts;
 
     public DetailPage()
     {
@@ -81,6 +82,9 @@ public sealed partial class DetailPage : Page
         _cloudFilesCts?.Cancel();
         _cloudFilesCts?.Dispose();
         _cloudFilesCts = null;
+        _uzAioCts?.Cancel();
+        _uzAioCts?.Dispose();
+        _uzAioCts = null;
         _noticeTimer?.Stop();
     }
 
@@ -496,6 +500,55 @@ public sealed partial class DetailPage : Page
         if (sender is FrameworkElement { Tag: CloudShare share })
         {
             await LoadCloudFilesAsync(share);
+        }
+    }
+
+    private async void SearchUzAio_Click(object sender, RoutedEventArgs e)
+    {
+        if (_item is null)
+        {
+            return;
+        }
+
+        _uzAioCts?.Cancel();
+        _uzAioCts?.Dispose();
+        _uzAioCts = new CancellationTokenSource();
+        SearchUzAioButton.IsEnabled = false;
+        CloudShareStatusText.Text = "正在用 uzVideo 聚合源（欧歌）搜索，会打开一个网页窗口…";
+        CloudShareLoading.Visibility = Visibility.Visible;
+        CloudShareMessage.Visibility = Visibility.Collapsed;
+        try
+        {
+            var more = await UzAioSearchService.SearchAsync(_item.Title, _uzAioCts.Token);
+            var existing = (CloudShareRepeater.ItemsSource as IEnumerable<CloudShare>)?.ToList() ?? [];
+            var merged = existing.ToList();
+            var urls = new HashSet<string>(merged.Select(share => share.Url), StringComparer.OrdinalIgnoreCase);
+            foreach (var share in more)
+            {
+                if (urls.Add(share.Url))
+                {
+                    merged.Add(share);
+                }
+            }
+
+            CloudShareRepeater.ItemsSource = merged;
+            CloudShareMessage.Text = more.Count > 0
+                ? $"uzVideo 聚合源补充了 {more.Count} 条网盘分享。"
+                : "uzVideo 聚合源没有返回新的网盘分享。";
+            CloudShareMessage.Visibility = Visibility.Visible;
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            CloudShareMessage.Text = "uzVideo 聚合搜索失败：" + ex.Message;
+            CloudShareMessage.Visibility = Visibility.Visible;
+        }
+        finally
+        {
+            CloudShareLoading.Visibility = Visibility.Collapsed;
+            SearchUzAioButton.IsEnabled = true;
         }
     }
 

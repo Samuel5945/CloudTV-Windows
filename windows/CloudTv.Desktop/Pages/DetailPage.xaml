@@ -598,6 +598,13 @@
                             Padding="12,6,12,6"
                             FontSize="12.5"
                             Click="ImportShare_Click" />
+                        <Button
+                            x:Name="SearchUzAioButton"
+                            Content="补充搜索 uz 源"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Padding="12,6,12,6"
+                            FontSize="12.5"
+                            Click="SearchUzAio_Click" />
                     </StackPanel>
 
                     <StackPanel x:Name="CloudShareLoading" Visibility="Collapsed" Orientation="Horizontal" Spacing="9">
