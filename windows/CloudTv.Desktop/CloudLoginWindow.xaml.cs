@@ -62,7 +62,9 @@ public sealed partial class CloudLoginWindow : Window
                     null, dataFolder, null);
             }
             await Browser.EnsureCoreWebView2Async(environment);
-            Browser.CoreWebView2.Navigate(_provider == "quark" ? "https://pan.quark.cn/" : "https://pan.baidu.com/disk/main");
+            Browser.CoreWebView2.Navigate(_provider == "quark"
+                ? "https://pan.quark.cn/"
+                : "https://passport.baidu.com/v2/?login&tpl=netdisk&u=https%3A%2F%2Fpan.baidu.com%2Fdisk%2Fmain");
             StatusText.Text = "请在上面的网页里完成登录（可扫码），登录成功后会自动保存并关闭窗口。";
             Browser.CoreWebView2.NavigationCompleted += async (_, args) =>
             {
