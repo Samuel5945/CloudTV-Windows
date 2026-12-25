@@ -105,6 +105,16 @@ public partial class App : Application
             return;
         }
 
+        var baiduVerifyIndex = Array.IndexOf(commandLine, "--baidu-verify");
+        if (baiduVerifyIndex >= 0 && baiduVerifyIndex + 2 < commandLine.Length)
+        {
+            Shell = new MainWindow();
+            Shell.Activate();
+            Shell.Navigate("home");
+            _ = Task.Run(() => RunBaiduVerifyAsync(commandLine[baiduVerifyIndex + 1], commandLine[baiduVerifyIndex + 2]));
+            return;
+        }
+
         var cloudLoginIndex = Array.IndexOf(commandLine, "--cloud-login");
         if (cloudLoginIndex >= 0 && cloudLoginIndex + 1 < commandLine.Length)
         {
@@ -211,6 +221,30 @@ public partial class App : Application
         catch (Exception ex)
         {
             App.Log("QuarkVerify FAILED " + ex);
+        }
+        finally
+        {
+            Environment.Exit(0);
+        }
+    }
+
+    private static async Task RunBaiduVerifyAsync(string url, string password)
+    {
+        try
+        {
+            App.Log("BaiduVerify start");
+            var share = new CloudShare { Provider = "baidu", Url = url, Password = password, Note = "BaiduVerify" };
+            var files = await CloudShareService.ListFilesAsync(share);
+            var first = files.FirstOrDefault();
+            App.Log($"BaiduVerify files={files.Count} first={first?.Name} size={first?.Size}");
+            if (first is not null)
+            {
+                App.Log($"BaiduVerify path={first.Path} fid={first.Fid} kind={first.Kind}");
+            }
+        }
+        catch (Exception ex)
+        {
+            App.Log("BaiduVerify FAILED " + ex);
         }
         finally
         {

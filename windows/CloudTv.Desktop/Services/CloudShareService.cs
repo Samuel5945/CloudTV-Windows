@@ -36,7 +36,8 @@ public static class CloudShareService
         {
             "quark" => await ListQuarkAsync(share, token),
             "aliyun" => await ListAliyunAsync(share, token),
-            _ => throw new NotSupportedException("百度网盘分享的文件解析尚未接入；当前可解析夸克网盘与阿里云盘。"),
+            "baidu" => await BaiduShareService.ListFilesAsync(share, token),
+            _ => throw new NotSupportedException("这个网盘分享的文件解析尚未接入。"),
         };
     }
 
