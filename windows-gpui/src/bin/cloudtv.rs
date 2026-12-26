@@ -49,6 +49,28 @@ enum SettingToggle {
     QuarkShares,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CloudProvider {
+    Quark,
+    Baidu,
+}
+
+impl CloudProvider {
+    fn label(self) -> &'static str {
+        match self {
+            CloudProvider::Quark => "夸克网盘",
+            CloudProvider::Baidu => "百度网盘",
+        }
+    }
+
+    fn root_id(self) -> &'static str {
+        match self {
+            CloudProvider::Quark => "0",
+            CloudProvider::Baidu => "/",
+        }
+    }
+}
+
 struct CloudTv {
     page: Page,
     store: StateStore,
@@ -74,6 +96,8 @@ struct CloudTv {
     player_error: Option<String>,
     magnet: Option<TorrentPlayback>,
     cloud_session: Option<CloudSession>,
+    baidu_session: Option<CloudSession>,
+    cloud_provider: CloudProvider,
     cloud_files: Vec<CloudFile>,
     cloud_loading: bool,
     cloud_error: Option<String>,
@@ -110,6 +134,7 @@ impl CloudTv {
         let store = StateStore::open(default_data_root());
         let query_input = cx.new(|cx| TextInput::new(cx, "搜索片名、演员、类型…"));
         let cloud_session = cloud::load_session(&store.root, "quark");
+        let baidu_session = cloud::load_session(&store.root, "baidu");
         let mut app = Self {
             page: Page::Home,
             store,
@@ -135,6 +160,8 @@ impl CloudTv {
             player_error: None,
             magnet: None,
             cloud_session,
+            baidu_session,
+            cloud_provider: CloudProvider::Quark,
             cloud_files: Vec::new(),
             cloud_loading: false,
             cloud_error: None,
@@ -520,6 +547,33 @@ impl CloudTv {
         .detach();
     }
 
+    fn active_cloud_session(&self) -> Option<&CloudSession> {
+        match self.cloud_provider {
+            CloudProvider::Quark => self.cloud_session.as_ref(),
+            CloudProvider::Baidu => self.baidu_session.as_ref(),
+        }
+    }
+
+    fn switch_cloud_provider(&mut self, provider: CloudProvider, cx: &mut Context<Self>) {
+        if self.cloud_provider == provider {
+            return;
+        }
+        self.cloud_provider = provider;
+        self.cloud_files.clear();
+        self.cloud_loading = false;
+        self.cloud_error = None;
+        self.cloud_generation = self.cloud_generation.wrapping_add(1);
+        self.cloud_stack = vec![(
+            provider.root_id().to_string(),
+            "根目录".to_string(),
+        )];
+        if self.active_cloud_session().is_some() {
+            self.load_cloud_folder(cx);
+        } else {
+            cx.notify();
+        }
+    }
+
     fn go(&mut self, page: Page, cx: &mut Context<Self>) {
         if page != Page::Player {
             if self.player.is_some() {
@@ -532,7 +586,7 @@ impl CloudTv {
         self.page = page;
         self.notice = None;
         if page == Page::Cloud
-            && self.cloud_session.is_some()
+            && self.active_cloud_session().is_some()
             && self.cloud_files.is_empty()
             && !self.cloud_loading
         {
@@ -542,7 +596,8 @@ impl CloudTv {
     }
 
     fn load_cloud_folder(&mut self, cx: &mut Context<Self>) {
-        let Some(session) = self.cloud_session.clone() else {
+        let provider = self.cloud_provider;
+        let Some(session) = self.active_cloud_session().cloned() else {
             self.cloud_files.clear();
             cx.notify();
             return;
@@ -551,7 +606,7 @@ impl CloudTv {
             .cloud_stack
             .last()
             .map(|(id, _)| id.clone())
-            .unwrap_or_else(|| "0".to_string());
+            .unwrap_or_else(|| provider.root_id().to_string());
         self.cloud_loading = true;
         self.cloud_error = None;
         self.cloud_generation = self.cloud_generation.wrapping_add(1);
@@ -559,7 +614,10 @@ impl CloudTv {
         cx.notify();
 
         let task = cx.background_spawn(async move {
-            cloud::list_quark_folder(&session.cookie, &parent_id)
+            match provider {
+                CloudProvider::Quark => cloud::list_quark_folder(&session.cookie, &parent_id),
+                CloudProvider::Baidu => cloud::list_baidu_folder(&session.cookie, &parent_id),
+            }
         });
         cx.spawn(async move |this, cx| {
             let result = task.await;
@@ -591,7 +649,14 @@ impl CloudTv {
         if !file.is_folder {
             return;
         }
-        self.cloud_stack.push((file.fid, file.name));
+        let next_id = match self.cloud_provider {
+            CloudProvider::Quark => file.fid.clone(),
+            CloudProvider::Baidu => file.path.clone(),
+        };
+        if next_id.is_empty() {
+            return;
+        }
+        self.cloud_stack.push((next_id, file.name));
         self.cloud_files.clear();
         self.load_cloud_folder(cx);
     }
@@ -617,8 +682,12 @@ impl CloudTv {
             self.open_cloud_folder(index, cx);
             return;
         }
-        let Some(session) = self.cloud_session.clone() else {
-            self.cloud_error = Some("请先登录夸克网盘（尚未检测到本机会话）。".to_string());
+        let provider = self.cloud_provider;
+        let Some(session) = self.active_cloud_session().cloned() else {
+            self.cloud_error = Some(format!(
+                "请先登录{}（尚未检测到本机会话）。",
+                provider.label()
+            ));
             cx.notify();
             return;
         };
@@ -629,14 +698,20 @@ impl CloudTv {
         }
 
         self.cloud_error = None;
-        self.notice = Some(format!("正在获取夸克播放地址：{}", file.name));
+        self.notice = Some(format!("正在获取{}播放地址：{}", provider.label(), file.name));
         cx.notify();
         let file_id = file.fid.clone();
         let file_name = file.name.clone();
+        let file_path = file.path.clone();
         let cookie_for_task = session.cookie.clone();
         let cookie_for_player = session.cookie.clone();
         let task = cx.background_spawn(async move {
-            cloud::quark_download_url(&cookie_for_task, &file_id)
+            match provider {
+                CloudProvider::Quark => cloud::quark_download_url(&cookie_for_task, &file_id),
+                CloudProvider::Baidu => {
+                    cloud::baidu_playback_url(&cookie_for_task, &file_path, &file_id)
+                }
+            }
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
@@ -645,11 +720,15 @@ impl CloudTv {
                 match result {
                     Ok(url) => match player::find_mpv() {
                         Some(mpv) => {
-                            let headers: Vec<(String, String)> =
-                                cloud::quark_player_headers(&cookie_for_player)
+                            let headers: Vec<(String, String)> = match provider {
+                                CloudProvider::Quark => cloud::quark_player_headers(&cookie_for_player)
                                     .into_iter()
                                     .map(|(name, value)| (name.to_string(), value))
-                                    .collect();
+                                    .collect(),
+                                CloudProvider::Baidu => {
+                                    vec![("User-Agent".to_string(), "netdisk".to_string())]
+                                }
+                            };
                             match LocalCloudStream::start(url, headers) {
                                 Ok(proxy) => {
                                     let local_url = proxy.url().to_string();
@@ -666,12 +745,19 @@ impl CloudTv {
                                             this.player_title = file_name.clone();
                                             this.player_error = None;
                                             this.page = Page::Player;
-                                            this.begin_playback("夸克网盘自有文件", "夸克网盘", cx);
+                                            this.begin_playback(
+                                                match provider {
+                                                    CloudProvider::Quark => "夸克网盘自有文件",
+                                                    CloudProvider::Baidu => "百度网盘自有文件",
+                                                },
+                                                provider.label(),
+                                                cx,
+                                            );
                                             this.spawn_player_ticker(cx);
                                         }
                                         Err(error) => {
                                             this.cloud_error = Some(format!(
-                                                "启动 mpv 播放夸克文件失败：{error:#}"
+                                                "启动 mpv 播放云盘文件失败：{error:#}"
                                             ));
                                         }
                                     }
@@ -689,7 +775,10 @@ impl CloudTv {
                         }
                     },
                     Err(error) => {
-                        this.cloud_error = Some(format!("获取夸克播放地址失败：{error:#}"));
+                        this.cloud_error = Some(format!(
+                            "获取{}播放地址失败：{error:#}",
+                            provider.label()
+                        ));
                     }
                 }
                 cx.notify();
@@ -1716,9 +1805,39 @@ impl CloudTv {
             .flex_col()
             .gap_4()
             .child(div().text_3xl().font_weight(FontWeight::BOLD).text_color(rgb(TEXT)).child("网盘"))
-            .child(div().text_sm().text_color(rgb(MUTED)).child(
-                "夸克网盘 · 读取本机 cloud-session.json 的 DPAPI 会话；临时播放地址 + Cookie/Referer 交给 mpv",
-            ));
+            .child(div().text_sm().text_color(rgb(MUTED)).child(match self.cloud_provider {
+                CloudProvider::Quark => {
+                    "夸克网盘 · 读取本机 cloud-session.json 的 DPAPI 会话；临时播放地址 + Cookie/Referer 交给 mpv"
+                }
+                CloudProvider::Baidu => {
+                    "百度网盘 · 读取本机 DPAPI 会话；列出 /CloudTV 等目录，API 解析 dlink 后经本地 Range 代理交给 mpv"
+                }
+            }));
+        let mut tabs = div().flex().items_center().gap_2();
+        for (candidate, label) in [
+            (CloudProvider::Quark, "夸克网盘"),
+            (CloudProvider::Baidu, "百度网盘"),
+        ] {
+            let active = self.cloud_provider == candidate;
+            tabs = tabs.child(
+                div()
+                    .id(SharedString::from(format!("cloud-tab-{label}")))
+                    .px_4()
+                    .py_2()
+                    .rounded_md()
+                    .bg(if active { rgb(ACCENT_BG) } else { rgb(PANEL) })
+                    .text_sm()
+                    .text_color(if active { rgb(ACCENT) } else { rgb(MUTED) })
+                    .font_weight(if active { FontWeight::SEMIBOLD } else { FontWeight::NORMAL })
+                    .cursor_pointer()
+                    .hover(|style| style.bg(rgb(PANEL_HOVER)))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.switch_cloud_provider(candidate, cx)
+                    }))
+                    .child(label),
+            );
+        }
+        column = column.child(tabs);
 
         if let Some(notice) = &self.notice {
             column = column.child(
@@ -1732,7 +1851,7 @@ impl CloudTv {
             );
         }
 
-        let Some(_session) = &self.cloud_session else {
+        if self.active_cloud_session().is_none() {
             column = column.child(
                 div()
                     .rounded_lg()
@@ -1743,7 +1862,7 @@ impl CloudTv {
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .child(div().text_sm().text_color(rgb(TEXT)).child("未检测到夸克网盘会话"))
+                    .child(div().text_sm().text_color(rgb(TEXT)).child(format!("未检测到{}会话", self.cloud_provider.label())))
                     .child(div().text_sm().text_color(rgb(MUTED)).child(
                         "可以在已登录的旧版客户端保存会话后再打开这里；Rust 版自己的网盘登录窗口将在后续阶段接入。",
                     ))
@@ -1753,7 +1872,7 @@ impl CloudTv {
                     ))),
             );
             return column.into_any_element();
-        };
+        }
 
         let path = self
             .cloud_stack
@@ -1803,7 +1922,7 @@ impl CloudTv {
                 div()
                     .text_sm()
                     .text_color(rgb(MUTED))
-                    .child("正在读取夸克网盘文件列表…"),
+                    .child(format!("正在读取{}文件列表…", self.cloud_provider.label())),
             );
         }
         if let Some(error) = &self.cloud_error {
@@ -1896,9 +2015,19 @@ impl CloudTv {
             }
             rows = rows.child(row);
         }
-        column = column.child(rows).child(div().text_xs().text_color(rgb(FAINT)).child(
-            "目前接入：夸克网盘自有文件直链播放；云分享搜索、查看文件、转存到 TVCloud 并播放可在影片详情页使用。百度网盘与 Rust 自带登录窗口仍待接入。",
-        ));
+        column = column.child(rows).child(
+            div()
+                .text_xs()
+                .text_color(rgb(FAINT))
+                .child(match self.cloud_provider {
+                    CloudProvider::Quark => {
+                        "夸克网盘：自有文件直链播放；云分享搜索/查看/转存并播放可在影片详情页使用。百度网盘请切换上方标签。"
+                    }
+                    CloudProvider::Baidu => {
+                        "百度网盘：读取 DPAPI 会话，列出 /CloudTV 自有文件；dlink 签名地址经本地 Range 代理播放。Rust 自带登录窗口仍待接入。"
+                    }
+                }),
+        );
         column.into_any_element()
     }
 

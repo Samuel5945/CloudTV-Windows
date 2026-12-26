@@ -13,6 +13,7 @@ use std::collections::VecDeque;
 use anyhow::{Context, Result, anyhow};
 use base64::Engine;
 use serde_json::{Value, json};
+use url::Url;
 
 const QUARK_DRIVE_BASE: &str = "https://drive-pc.quark.cn/1/clouddrive/";
 const QUARK_REFERER: &str = "https://pan.quark.cn/";
@@ -32,6 +33,8 @@ pub struct CloudFile {
     pub name: String,
     pub size: i64,
     pub is_folder: bool,
+    /// Folder path for providers whose listing API is path-based (Baidu).
+    pub path: String,
 }
 
 impl CloudFile {
@@ -166,6 +169,7 @@ pub fn list_quark_folder(cookie: &str, parent_id: &str) -> Result<Vec<CloudFile>
                 name,
                 size,
                 is_folder,
+                path: String::new(),
             })
         })
         .collect();
@@ -730,6 +734,195 @@ fn shorten(text: &str) -> String {
     }
 }
 
+const BAIDU_BROWSER_UA: &str =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
+
+fn baidu_api_client() -> Result<reqwest::blocking::Client> {
+    reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(45))
+        .user_agent(BAIDU_BROWSER_UA)
+        .build()
+        .context("创建百度网盘 HTTP 客户端")
+}
+
+fn baidu_redirect_client() -> Result<reqwest::blocking::Client> {
+    reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(45))
+        .user_agent(BAIDU_BROWSER_UA)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .context("创建百度网盘重定向客户端")
+}
+
+fn value_id_string(value: Option<&Value>) -> String {
+    match value {
+        Some(Value::String(text)) => text.clone(),
+        Some(Value::Number(number)) => number.to_string(),
+        _ => String::new(),
+    }
+}
+
+fn baidu_get_text(
+    client: &reqwest::blocking::Client,
+    url: &str,
+    cookie: &str,
+) -> Result<String> {
+    let response = client
+        .get(url)
+        .header("Cookie", cookie)
+        .header("User-Agent", BAIDU_BROWSER_UA)
+        .header("Referer", "https://pan.baidu.com/disk/main")
+        .send()
+        .with_context(|| format!("请求百度网盘接口 {url}"))?;
+    let status = response.status();
+    let text = response.text().context("读取百度网盘响应")?;
+    if !status.is_success() {
+        return Err(anyhow!(
+            "百度网盘 API 返回 HTTP {}：{}",
+            status.as_u16(),
+            shorten(&text)
+        ));
+    }
+    Ok(text)
+}
+
+/// List a Baidu PCS folder. `dir` is a path (`"/"`, `"/CloudTV"`, ...).
+pub fn list_baidu_folder(cookie: &str, dir: &str) -> Result<Vec<CloudFile>> {
+    let dir = if dir.trim().is_empty() { "/" } else { dir };
+    let client = baidu_api_client()?;
+    let url = format!(
+        "https://pan.baidu.com/rest/2.0/xpan/file?method=list&web=web&start=0&limit=100&dir={}",
+        urlencoding::encode(dir)
+    );
+    let text = baidu_get_text(&client, &url, cookie)?;
+    let document: Value = serde_json::from_str(&text).context("百度网盘列表不是 JSON")?;
+    let errno = value_i64(document.get("errno")).unwrap_or(-1);
+    if errno != 0 {
+        let message = document
+            .get("errmsg")
+            .and_then(Value::as_str)
+            .unwrap_or("未知错误");
+        return Err(anyhow!("百度网盘 errno {errno}：{message}"));
+    }
+    let mut files: Vec<CloudFile> = document
+        .get("list")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|entry| {
+            let name = entry
+                .get("server_filename")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let fid = value_id_string(entry.get("fs_id"));
+            if name.is_empty() || fid.is_empty() {
+                return None;
+            }
+            let is_folder = value_i64(entry.get("isdir")).unwrap_or(0) == 1;
+            let size = value_i64(entry.get("size")).unwrap_or(0);
+            let path = entry
+                .get("path")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("{}/{}", dir.trim_end_matches('/'), name));
+            Some(CloudFile {
+                fid,
+                name,
+                size,
+                is_folder,
+                path,
+            })
+        })
+        .collect();
+    files.sort_by(|left, right| {
+        right
+            .is_folder
+            .cmp(&left.is_folder)
+            .then_with(|| left.name.to_lowercase().cmp(&right.name.to_lowercase()))
+    });
+    Ok(files)
+}
+
+/// Resolve a Baidu file's signed streaming URL. First tries the mediainfo
+/// VideoURL path (works for transferred videos), then the filemetas dlink
+/// path, following redirects without Range before handing the URL to the
+/// local Range proxy.
+pub fn baidu_playback_url(cookie: &str, path: &str, fs_id: &str) -> Result<String> {
+    let client = baidu_api_client()?;
+    let media_url = format!(
+        "https://pan.baidu.com/api/mediainfo?type=VideoURL&path={}&fs_id={}&devuid=0%251&clienttype=1&channel=android_15_25010PN30C_bd-netdisk_1523a&nom3u8=1&dlink=1&media=1&origin=dlna",
+        urlencoding::encode(path),
+        urlencoding::encode(fs_id)
+    );
+    if let Ok(text) = baidu_get_text(&client, &media_url, cookie) {
+        if let Ok(document) = serde_json::from_str::<Value>(&text) {
+            if value_i64(document.get("errno")).unwrap_or(0) == 0 {
+                if let Some(dlink) = document
+                    .get("info")
+                    .and_then(|info| info.get("dlink"))
+                    .and_then(Value::as_str)
+                    .filter(|link| !link.trim().is_empty())
+                {
+                    return resolve_baidu_redirect(cookie, dlink);
+                }
+            }
+        }
+    }
+
+    let target = serde_json::to_string(&vec![path])?;
+    let url = format!(
+        "https://pan.baidu.com/api/filemetas?target={}&dlink=1&web=5",
+        urlencoding::encode(&target)
+    );
+    let text = baidu_get_text(&client, &url, cookie)?;
+    let document: Value = serde_json::from_str(&text).context("百度网盘 filemetas 不是 JSON")?;
+    let errno = value_i64(document.get("errno")).unwrap_or(-1);
+    if errno != 0 {
+        return Err(anyhow!("百度网盘 filemetas errno {errno}"));
+    }
+    let dlink = document
+        .get("info")
+        .and_then(Value::as_array)
+        .and_then(|items| items.first())
+        .and_then(|info| info.get("dlink"))
+        .and_then(Value::as_str)
+        .filter(|link| !link.trim().is_empty())
+        .ok_or_else(|| anyhow!("百度网盘没有返回下载地址"))?;
+    resolve_baidu_redirect(cookie, dlink)
+}
+
+fn resolve_baidu_redirect(cookie: &str, initial: &str) -> Result<String> {
+    let client = baidu_redirect_client()?;
+    let mut url = initial.to_string();
+    for _ in 0..5 {
+        let response = client
+            .get(&url)
+            .header("Cookie", cookie)
+            .header("User-Agent", "netdisk")
+            .header("Referer", "https://pan.baidu.com/")
+            .send()
+            .context("请求百度网盘下载地址")?;
+        let status = response.status();
+        if status.is_redirection() {
+            if let Some(location) = response.headers().get("location").and_then(|value| value.to_str().ok()) {
+                url = Url::parse(&url)
+                    .context("解析百度下载地址")?
+                    .join(location)
+                    .context("拼接百度下载重定向")?
+                    .to_string();
+                continue;
+            }
+        }
+        if !status.is_success() {
+            return Err(anyhow!("百度网盘下载地址返回 HTTP {}", status.as_u16()));
+        }
+        return Ok(url);
+    }
+    Err(anyhow!("百度网盘下载地址重定向次数过多"))
+}
+
 #[repr(C)]
 struct DataBlob {
     cb_data: u32,
@@ -808,6 +1001,7 @@ mod tests {
             name: "Movie.1080p.MKV".into(),
             size: 2 * 1024 * 1024 * 1024,
             is_folder: false,
+            path: String::new(),
         };
         assert!(video.is_video());
         assert_eq!(video.size_text(), "2.00 GB");
@@ -816,6 +1010,7 @@ mod tests {
             name: "TVCloud".into(),
             size: 0,
             is_folder: true,
+            path: String::new(),
         };
         assert!(!folder.is_video());
         assert_eq!(folder.size_text(), "文件夹");
@@ -927,6 +1122,50 @@ mod tests {
                 .any(|file| file.name == target.name && file.size == target.size),
             "fresh transfer target not visible in TVCloud/83a867ba90d2"
         );
+    }
+
+    #[test]
+    #[ignore]
+    fn live_probe_baidu_own_files() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .join(".tvcloud-build")
+            .join("gpui-data-preview");
+        let session = load_session(&root, "baidu").expect("needs baidu DPAPI session");
+        let root_files = list_baidu_folder(&session.cookie, "/").expect("baidu root list failed");
+        eprintln!("baidu root files={}", root_files.len());
+        for file in root_files.iter().take(8) {
+            eprintln!("  {} | folder={} | {}", file.name, file.is_folder, file.path);
+        }
+        let cloudtv = root_files
+            .iter()
+            .find(|file| file.is_folder && file.name == "CloudTV")
+            .expect("CloudTV folder missing");
+        let files = list_baidu_folder(&session.cookie, &cloudtv.path).expect("baidu CloudTV list failed");
+        eprintln!("baidu CloudTV files={}", files.len());
+        for file in files.iter().take(10) {
+            eprintln!("  {} | {} | {}", file.name, file.size_text(), file.path);
+        }
+        let video = files
+            .iter()
+            .find(|file| !file.is_folder && file.is_video())
+            .expect("no video in Baidu CloudTV");
+        let url = baidu_playback_url(&session.cookie, &video.path, &video.fid)
+            .expect("baidu playback URL resolution failed");
+        eprintln!("baidu signed url host={} len={}", url.split('/').nth(2).unwrap_or("?"), url.len());
+        let client = reqwest::blocking::Client::builder()
+            .timeout(Duration::from_secs(45))
+            .build()
+            .unwrap();
+        let response = client
+            .get(&url)
+            .header("Range", "bytes=0-65535")
+            .header("User-Agent", "netdisk")
+            .send()
+            .expect("baidu range request failed");
+        eprintln!("baidu range status={} content-range={:?}", response.status(), response.headers().get("content-range"));
+        assert!(response.status().is_success());
     }
 
 }
