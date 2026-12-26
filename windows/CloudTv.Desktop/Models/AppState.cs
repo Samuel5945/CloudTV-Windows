@@ -9,6 +9,8 @@ public sealed class AppSettings
     public bool EnableKnaben { get; set; } = true;
     public bool SearchQuarkShares { get; set; } = true;
     public bool SearchBaiduShares { get; set; } = true;
+    public double PlaybackSpeed { get; set; } = 1;
+    public double PlaybackVolume { get; set; } = 80;
 }
 
 public sealed class HistoryRecord

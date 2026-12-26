@@ -125,8 +125,9 @@ public sealed partial class PlayerPage : Page
         {
             SubtitleCombo.Items.Clear();
             AudioCombo.Items.Clear();
-            SpeedCombo.SelectedIndex = 1;
-            VolumeSlider.Value = 80;
+            var saved = App.Store.State.Settings;
+            SpeedCombo.SelectedIndex = FindSpeedIndex(saved.PlaybackSpeed);
+            VolumeSlider.Value = Math.Clamp(saved.PlaybackVolume, 0, 100);
         }
         finally
         {
@@ -199,6 +200,7 @@ public sealed partial class PlayerPage : Page
             }
 
             _mpv = mpv;
+            await ApplyStoredPlaybackPreferencesAsync(mpv);
             LoadingTitle.Text = "正在缓冲画面…";
             LoadingDetail.Text = $"文件：{Path.GetFileName(session.FileName)}\nmpv 正在读取片源，请稍候…";
 
@@ -300,6 +302,7 @@ public sealed partial class PlayerPage : Page
         }
 
         _mpv = mpv;
+        await ApplyStoredPlaybackPreferencesAsync(mpv);
         LoadingTitle.Text = "正在缓冲画面…";
         LoadingDetail.Text = $"文件：{Path.GetFileName(fileName)}\nmpv 正在读取{providerLabel}片源，请稍候…";
         var previous = FindPreviousHistory(request);
@@ -621,6 +624,8 @@ public sealed partial class PlayerPage : Page
                 System.Globalization.CultureInfo.InvariantCulture, out var speed))
         {
             await _mpv.SetSpeedAsync(speed);
+            App.Store.State.Settings.PlaybackSpeed = speed;
+            App.Store.Save();
         }
     }
 
@@ -632,6 +637,29 @@ public sealed partial class PlayerPage : Page
         }
 
         await _mpv.SetVolumeAsync(e.NewValue);
+        App.Store.State.Settings.PlaybackVolume = e.NewValue;
+        App.Store.Save();
+    }
+
+    private static int FindSpeedIndex(double speed)
+    {
+        var values = new[] { 0.75, 1, 1.25, 1.5, 2 };
+        var index = Array.FindIndex(values, value => Math.Abs(value - speed) < 0.01);
+        return index >= 0 ? index : 1;
+    }
+
+    private static async Task ApplyStoredPlaybackPreferencesAsync(MpvPlaybackSession mpv)
+    {
+        var saved = App.Store.State.Settings;
+        if (Math.Abs(saved.PlaybackVolume - 80) > 0.01)
+        {
+            await mpv.SetVolumeAsync(saved.PlaybackVolume);
+        }
+
+        if (Math.Abs(saved.PlaybackSpeed - 1) > 0.01)
+        {
+            await mpv.SetSpeedAsync(saved.PlaybackSpeed);
+        }
     }
 
     private void UpdateSubtitleDelayText()
