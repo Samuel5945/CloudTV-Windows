@@ -16,8 +16,8 @@
 - **分享文件解析**：点「播放」或手动导入后，夸克走网页版匿名分享接口，百度用已保存的登录会话；两者都会递归展开目录并筛选大于 5MB 的视频。百度支持提取码验证。
 - **夸克网盘转存并播放**：解析出夸克分享视频后，点「转存并播放」会用本机保存的登录会话在 `TVCloud/<shareId>/` 下创建目录并转存该文件（已转存过会复用），通过夸克账号 API 获取下载地址，再由 `HttpRangeStream` 从 CDN 按 Range 读取，经本机 `RangeHttpServer` 转给 mpv。HTTP 请求的 Cookie / Referer 只在 .NET 侧使用，mpv 只读本机 127.0.0.1 流。播放页显示时长、进度、暂停、字幕、音轨都能用。百度网盘的转存和 dlink 播放也已接通。
 - **夸克 / 百度登录**：设置 →「网盘连接」里，夸克网盘 / 百度网盘的「扫码登录」会打开内嵌 WebView2 登录窗（pan.quark.cn / pan.baidu.com）。在网页里用 App 扫码登录后，会自动检测登录、保存会话 cookie 并关闭窗口。会话写入本机 `cloud-session.json`；可以「重新登录」或「断开」。夸克 / 百度的登录、转存与内置播放均已接通。
-- **真实播放**：MonoTorrent 取得磁力元数据、只对选中的视频文件设高优先级、按需下载；应用内置的 `RangeHttpServer` 在 `127.0.0.1` 上提供带随机令牌的 HTTP Range 流，**mpv 通过 `--wid` 嵌在播放页的视频区域**里。不是预告片，也不是模拟进度。
-- **播放界面**：播放 / 暂停、可拖动的进度条、时间显示、结束重播；加载阶段会显示「获取种子元数据 → 选择视频文件 → 启动播放器 → 缓冲画面」以及连接数、下载速度、缓存进度。右上角有无障碍名称「全屏」的按钮，可切换全屏 / 退出全屏；离开播放页会自动退出全屏。失败时有「重试」和「换一个片源」。同一影片 / 集数再次播放时，若上次进度超过 15 秒且未接近结尾，会自动从上次位置续播。
+- **真实播放**：磁力引擎是 **libtorrent 2.x**（通过 NuGet 包 `TorrentSharp.Wrap 4.1.1` 的 .NET 封装）：取得元数据后只对选中的视频文件设优先级，用 `TorrentManager.OpenFileStream`（内部按 piece deadline 调优先级）读取；应用内置的 `RangeHttpServer` 在 `127.0.0.1` 上提供带随机令牌的 HTTP Range 流，**mpv 通过 `--wid` 嵌在播放页的视频区域**里。不是预告片，也不是模拟进度。之前的 MonoTorrent 引擎在同一种子同网络下只有 0.1–0.25 MB/s，已整体替换；旧版留下的 `torrents` 缓存和 libtorrent 不兼容，升级后请在设置里清理一次缓存。
+- **播放界面**：播放 / 暂停、可拖动的进度条、时间显示、结束重播；加载阶段会显示「获取种子元数据 → 选择视频文件 → 启动播放器 → 缓冲画面」以及连接数、下载速度、缓存进度。右上角有「全屏」按钮或按 F11：进入全屏后会收起边距、顶部标题栏、进度条和源信息行，让视频画面真正铺满；按 Esc / F11 或点「退出全屏」回来；离开播放页会自动退出全屏。失败时有「重试」和「换一个片源」。同一影片 / 集数再次播放时，若上次进度超过 15 秒且未接近结尾，会自动从上次位置续播。
 - **字幕 / 音轨**：播放页右上角「字幕 / 音轨」可以选择内封字幕轨道或关闭字幕，可以切换音轨；可以加载外挂 `.srt / .ass / .ssa / .vtt`，用「提前 / 延后 0.1 秒」调整 `sub-delay` 并归零；如果 mpv 没有默认选中字幕且有中文轨道，会尝试自动选中。还可以搜索 OpenSubtitles 在线字幕（中文优先），选择后下载并加载到 mpv。 另有「播放速度」0.75× / 1.0× / 1.25× / 1.5× / 2.0×，通过 mpv 的 speed 属性生效；「音量」滑块 0–100，通过 mpv 的 volume 属性生效。播放速度和音量会记住上次选择，下一次播放自动恢复。 加载外挂/在线字幕并选中后，可点「自动对齐字幕（音频）」：用内置 mpv 导出前 10 分钟 8 kHz 单声道音频，基于 RMS 语音活动与字幕时间轴的相关性求最佳全局偏移（±300 秒内）并写入 sub-delay；匹配度低于 2% 时不应用。只支持外挂/在线字幕；这是全局平移，不是逐行波形对齐。
 - **剧集**：详情页选季 / 选集后重新查源（本地片单的剧集有准确季数，在线剧集默认 1–10 季 × 1–30 集）。Torrentio 的季包也能在获取元数据后按 `SxxExx` 找到对应视频文件。
 - **设置**：自动播放、硬件解码（`mpv --hwdec=auto-safe` / `--hwdec=no`，下一部片源生效）、Torrentio / Knaben / 夸克网盘分享 / 百度网盘分享开关会真实生效；设置里的「自动匹配字幕」已生效：播放开始后没有中文字幕时会自动搜索 OpenSubtitles 并加载一条中文字幕（多个中文候选时按与当前视频文件名的词元重合度排序）（不是波形对齐）；若在线字幕带 FPS 元数据且与视频帧率相差超过 1%，会用 mpv 的 sub-speed 自动缩放字幕时间。网盘连接页面可以为夸克 / 百度打开扫码登录。设置页底部的「缓存与存储」会统计 torrents / pansou-cache / .engine 的占用，并可一键清理缓存，不删除登录会话、收藏、历史和设置。 详情页右上角有「优先：磁力优先 / 网盘优先」切换，会交换网盘分享区和磁力片源区的上下顺序并保存在本机。
@@ -67,7 +67,7 @@ pwsh .\tools\run-smoke.ps1
 - 成功标准：35 项检查全部通过。产物在 `artifacts\screenshots`：23 张界面截图、`smoke-report.json`，以及 `16-player-live.png`（真实窗口抓屏，能看到 mpv 正在播放的画面与测试字幕）。
 - 上一次验证结果见 [smoke-report.json](artifacts/screenshots/smoke-report.json)；截图的说明见下面「截图」。
 
-另有独立的 torrent 流探测工具：`windows\tools\TorrentProbe`（`dotnet run --project tools\TorrentProbe -- "<magnet>" <cache> 90`），用于单独验证 MonoTorrent 元数据 + Range 服务器。
+另有独立的 torrent 流探测工具：`windows\tools\TorrentProbe`（`dotnet run --project tools\TorrentProbe -- "<magnet>" <cache> 90`），用于单独验证旧的 MonoTorrent 路径（应用已改用 libtorrent）。
 
 ### 重新抓取演示素材
 
@@ -88,7 +88,7 @@ windows/
 │  │  ├─ LocalStore.cs           state.json（收藏 / 历史 / 设置）
 │  │  ├─ OnlineCatalog.cs        TMDB 中文 + Cinemeta：搜索、详情、在线缓存
 │  │  ├─ SourceSearchService.cs  Torrentio + Knaben：过滤 / 去重 / 标签 / 排序
-│  │  ├─ TorrentStreamService.cs MonoTorrent：元数据、选文件、优先级、会话
+│  │  ├─ TorrentStreamService.cs TorrentSharp.Wrap / libtorrent：元数据、选文件、优先级、会话
 │  │  ├─ RangeHttpServer.cs      带随机令牌的 127.0.0.1 Range 流服务器
 │  │  ├─ MpvRuntime.cs           首次播放时解压内置 mpv 运行时
 │  │  ├─ MpvPlaybackSession.cs   子窗口（--wid）+ mpv 进程管理 + 控制
@@ -112,11 +112,11 @@ windows/
 ### 播放链路
 
 1. 详情页选中候选后，把 `MediaItem + SourceCandidate + 季/集` 交给 `PlayerPage`。
-2. `TorrentStreamService` 用 MonoTorrent 添加磁力（`AddStreamingAsync`），等待 metadata（最长 60 秒）。进度阶段会实时上报到播放页加载层。
-3. 从 metadata 中选文件：优先 Torrentio 的 `fileIdx`，其次对剧集按 `SxxExx` 匹配文件名，最后才取最大视频文件；仅该文件设为 `High`，其余 `DoNotDownload`。
-4. `StreamProvider.CreateStreamAsync` 得到可随机读取的流；`RangeHttpServer` 用本机 TcpListener 提供带 token 的 Range HTTP（不会依赖 HttpListener 的 URL ACL）。
+2. `TorrentStreamService` 用 TorrentSharp.Wrap / libtorrent `AttachMagnet` 添加磁力并 `Start`，`WaitForMetadata` 最长 60 秒；进度阶段实时上报到播放页加载层。
+3. 从 `TorrentManager.Files` 选文件：优先 Torrentio 的 `fileIdx`，其次对剧集按 `SxxExx` 匹配文件名，最后才取最大视频文件；仅该文件设为 `High`，其余 `DoNotDownload`。
+4. 每个 HTTP Range 请求用 `TorrentManager.OpenFileStream`（libtorrent 按 piece deadline 流式返回）打开独立读取流；`RangeHttpServer` 用本机 TcpListener 提供带 token 的 Range HTTP（不会依赖 HttpListener 的 URL ACL），并并发处理首尾读。
 5. `MpvPlaybackSession` 创建 Win32 子窗口放在 `VideoHost` 的位置，以 `--wid=<hwnd>` 启动内置 mpv 并连接 `--input-ipc-server` 命名管道。界面每 500ms 通过 IPC 读 `time-pos / duration / pause / eof-reached`，并显示 torrent 的连接数 / 下载速率 / 缓存进度。
-6. 离开播放页会取消加载、停止 torrent、关闭 mpv 子窗口、移除 TorrentManager。
+6. 离开播放页会取消加载、停止 torrent、关闭 mpv 子窗口、`DetachTorrent`。
 
 ### 本机数据
 
@@ -128,13 +128,13 @@ windows/
 | `online-cache.json` | 打开过的在线条目元数据（最多约 120 条） |
 | `mpv\` | 首次播放解压出的 mpv.exe 等 |
 | `torrents\<infohash>\` | 已下载 / 缓存的种子文件（**不会自动清理**，可手动删除） |
-| `.engine\`、`logs\` | MonoTorrent 工作目录、mpv 日志 |
+| `.engine\`、`logs\` | libtorrent DHT state、mpv 日志 |
 
 如果 `%LOCALAPPDATA%\CloudTV` 不可写，会回退到 exe 旁的 `profile\`。冒烟使用同目录的 `smoke-profile\`。
 
 ## 验证结果
 
-最近一次 `run-smoke.ps1`（2026-12-26，Windows 10 22H2 x64 / 19045 / 200% DPI）**35/35 项通过**，23 张截图；另用合成的 180 秒语音节拍 + 偏移 4.7 秒的 SRT 经 --subtitle-align-verify 验证，得到 shift=-4.70、置信度 0.997：
+最近一次 `run-smoke.ps1`（2026-12-26，Windows 10 22H2 x64 / 19045 / 200% DPI）**35/35 项通过**（libtorrent 引擎），23 张截图；另用合成的 180 秒语音节拍 + 偏移 4.7 秒的 SRT 经 --subtitle-align-verify 验证，得到 shift=-4.70、置信度 0.997：
 
 - 发现页加载 TMDB 实时热门片单（电影 20、剧集 20）；搜索页空查询加载 40 条实时片库；TMDB 在线搜索「沙丘」20 条、「教父」找到 `tt0068646`；电影 + 科幻题材筛选 20 条；空结果状态。
 - 在线「教父」详情（中文标题、简介、海报）；真实磁力搜索 24 条候选；《星际穿越》真实磁力 24 条候选；默认按做种数排序；切到画质优先后 `topScore=84`；收藏持久化。
@@ -175,7 +175,7 @@ windows/
 | 发现 / 搜索 / 详情 / 选源 / 播放 / 收藏 / 历史 / 设置 | 已实现（真实链路） |
 | TMDB 中文搜索、在线详情 | 已接（第三方公开 addon） |
 | 免费磁力搜索 | 已接：Torrentio + Knaben 公开索引 |
-| 播放 | 已接：MonoTorrent 3.0.2 + mpv（嵌入式，`--wid`） |
+| 播放 | 已接：libtorrent（TorrentSharp.Wrap 4.1.1）+ mpv（嵌入式，`--wid`） |
 | 搜索来源管理 | Torrentio / Knaben 可独立开关；关闭即停止查询 |
 | 网盘公开分享搜索（夸克 / 百度） | PanSou + 公共 Baidu API + uzVideo 欧歌已聚合；标题、提取码、来源、「打开分享页」；夸克 / 百度可独立开关 |
 | 网盘分享文件解析 | 夸克：匿名递归解析视频；百度：登录会话下验证提取码、递归解析目录（已实测 30 个视频） |
@@ -201,7 +201,7 @@ windows/
 
 ## 开发小工具
 
-- `CloudTv.exe --torrent-test "<magnet>" "<log-file>"`：在应用进程内跑一次真实的 TorrentStreamService 会话并写日志，用于隔离是否 MonoTorrent / 网络问题；不会打开播放器窗口（会创建主窗口）。
+- `CloudTv.exe --torrent-test "<magnet>" "<log-file>"`：在应用进程内跑一次真实的 TorrentStreamService 会话并写日志，用于隔离是否引擎 / 网络问题；不会打开播放器窗口（会创建主窗口）。
 - `CloudTv.exe --cloud-login quark|baidu`：直接打开对应的 WebView2 登录窗口（不走主窗口），用于测试登录页加载；正常使用请走「设置 → 网盘连接 → 扫码登录」。
 - `tools\TorrentProbe`：独立控制台 probe，验证 MonoTorrent 元数据 + HTTP Range 读取；与应用的引擎设置保持一致。
 - `tools\capture-live-window.ps1`：抓一个窗口的可见像素；`run-smoke.ps1` 用它生成播放页实景截图。
@@ -211,7 +211,7 @@ windows/
 
 - 本地 15 条精选的元数据与图片来自 Cinemeta / Metahub；图片版权归原权利人，仅用于演示，不在代码许可范围内。在线条目的标题、简介、海报来自 TMDB 中文 addon。
 - 本地预览用 Sintel 预告片与端到端验证用的 Sintel 正片 torrent 均为 Blender Foundation 的 *Sintel*，**CC BY 3.0**（<https://durian.blender.org/> · <https://creativecommons.org/licenses/by/3.0/>）。
-- **MonoTorrent 3.0.2**（MIT）—— torrent 元数据与流式下载引擎。
+- **libtorrent 2.x**（BSD-3-Clause）经 **TorrentSharp.Wrap 4.1.1**（NuGet）接入 —— Windows 磁力引擎；`tsw.dll` 随包发布。**MonoTorrent 3.0.2**（MIT）仍被开发用 `tools\TorrentProbe` 引用，不再是应用播放路径。
 - **PanSou**（MIT，`fish2018/pansou` @ `221665f`）—— 网盘公开分享索引；`Assets/pansou/` 内含项目补丁后的 Windows CLI 与许可证。它只返回公开分享链接；实际的网盘下载 / 转存仍需你自己在对应网盘完成。
 - **mpv** Windows x86_64 build `20261210-git-afd386480c`（<https://github.com/shinchiro/mpv-winbuild-cmake>），GPLv2+；`mpv-runtime.zip` 内含 `LICENSE-mpv.txt` / `LICENSE-mpv-GPL.txt`，其中 `d3dcompiler_43.dll` 来自同一 mpv 归档。
 - 应用图标来自仓库现有的 Android 启动图标；wordmark 来自仓库的 `web/wordmark.png`；代码沿用仓库的 GPL-3.0 许可。

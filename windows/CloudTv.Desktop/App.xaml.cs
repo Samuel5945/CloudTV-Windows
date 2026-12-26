@@ -105,6 +105,16 @@ public partial class App : Application
             return;
         }
 
+        var torrentPlayIndex = Array.IndexOf(commandLine, "--torrent-play-verify");
+        if (torrentPlayIndex >= 0 && torrentPlayIndex + 1 < commandLine.Length)
+        {
+            Shell = new MainWindow();
+            Shell.Activate();
+            Shell.Navigate("home");
+            _ = Task.Run(() => RunTorrentPlayVerifyAsync(commandLine[torrentPlayIndex + 1]));
+            return;
+        }
+
         var baiduVerifyIndex = Array.IndexOf(commandLine, "--baidu-verify");
         if (baiduVerifyIndex >= 0 && baiduVerifyIndex + 2 < commandLine.Length)
         {
@@ -529,12 +539,13 @@ public partial class App : Application
         }
     }
 
-    private static async Task<(bool Playing, double Position, double Duration, string? Error)> SnapshotPlayerAsync()
+    private static async Task<(bool Playing, double Position, double Duration, string? Error, string Status)> SnapshotPlayerAsync()
     {
         var playing = false;
         var position = 0.0;
         var duration = 0.0;
         string? error = null;
+        var status = string.Empty;
         await RunOnUiAsync(() =>
         {
             if (Shell.RootFrameControl.Content is PlayerPage player)
@@ -543,9 +554,113 @@ public partial class App : Application
                 position = player.PositionForSmoke;
                 duration = player.DurationForSmoke;
                 error = player.ErrorForSmoke;
+                status = player.StatusForSmoke;
             }
         });
-        return (playing, position, duration, error);
+        return (playing, position, duration, error, status);
+    }
+
+    /// <summary>
+    /// Measures magnet time-to-first-frame through the real player path:
+    /// TorrentStreamService -> RangeHttpServer -> mpv. Logs phase timings so
+    /// startup regressions can be compared run to run.
+    /// </summary>
+    private static async Task RunTorrentPlayVerifyAsync(string magnet)
+    {
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        double Elapsed() => System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalSeconds;
+
+        try
+        {
+            App.Log($"TorrentPlayVerify start elapsed={Elapsed():0.00}s");
+            var hash = System.Text.RegularExpressions.Regex.Match(
+                magnet, "urn:btih:([A-Za-z0-9]+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+                .Groups[1].Value.ToLowerInvariant();
+            var dnMatch = System.Text.RegularExpressions.Regex.Match(magnet, "[?&]dn=([^&]+)");
+            var displayName = dnMatch.Success
+                ? Uri.UnescapeDataString(dnMatch.Groups[1].Value).Replace('+', ' ').Trim()
+                : hash;
+            if (displayName.Length == 0)
+            {
+                displayName = hash;
+            }
+
+            var media = new MediaItem
+            {
+                Id = "verify-" + hash,
+                Title = displayName,
+                OriginalTitle = displayName,
+                Kind = "movie",
+            };
+            App.Catalog.RegisterOnline(media);
+            var source = new SourceCandidate
+            {
+                Id = "verify-" + hash,
+                ProviderId = "magnet",
+                ProviderName = "磁力",
+                ProviderGlyph = "磁",
+                ProviderColor = "#7DCCFF",
+                FileName = displayName,
+                Tags = ["磁力", "verify"],
+                SizeText = "未知",
+                Audio = "音轨由播放器读取",
+                Subtitle = "可加载字幕",
+                Score = 0,
+                InfoHash = hash,
+                MagnetUri = magnet,
+                Origin = "verify",
+            };
+            var request = new PlaybackStartRequest(media, source, 0, 0);
+            await RunOnUiAsync(() => Shell.Navigate("player", request));
+            App.Log($"TorrentPlayVerify navigated elapsed={Elapsed():0.00}s");
+
+            var lastStatus = string.Empty;
+            for (var attempt = 0; attempt < 900; attempt++)
+            {
+                await Task.Delay(200);
+                var snapshot = await SnapshotPlayerAsync();
+                if (snapshot.Status != lastStatus)
+                {
+                    lastStatus = snapshot.Status;
+                    App.Log($"TorrentPlayVerify status elapsed={Elapsed():0.00}s: {lastStatus}");
+                }
+
+                if (snapshot.Playing)
+                {
+                    App.Log($"TorrentPlayVerify FIRST FRAME elapsed={Elapsed():0.00}s duration={snapshot.Duration:0.0}s");
+                    App.Log("TorrentPlayVerify delaying 6s");
+                    await Task.Delay(6000);
+                    App.Log("TorrentPlayVerify delay done, snapshot...");
+                    var snapshotTask = SnapshotPlayerAsync();
+                    var finished = await Task.WhenAny(snapshotTask, Task.Delay(5000));
+                    if (finished != snapshotTask)
+                    {
+                        App.Log($"TorrentPlayVerify SNAPSHOT TIMEOUT elapsed={Elapsed():0.00}s (UI thread blocked)");
+                        break;
+                    }
+
+                    var later = await snapshotTask;
+                    App.Log($"TorrentPlayVerify later elapsed={Elapsed():0.00}s pos={later.Position:0.1}s");
+                    break;
+                }
+
+                if (snapshot.Error is not null)
+                {
+                    App.Log($"TorrentPlayVerify error elapsed={Elapsed():0.00}s: {snapshot.Error}");
+                    break;
+                }
+            }
+
+            App.Log($"TorrentPlayVerify end elapsed={Elapsed():0.00}s");
+        }
+        catch (Exception ex)
+        {
+            App.Log($"TorrentPlayVerify FAILED elapsed={Elapsed():0.00}s {ex}");
+        }
+        finally
+        {
+            Environment.Exit(0);
+        }
     }
 
     private static Task RunOnUiAsync(Action action)

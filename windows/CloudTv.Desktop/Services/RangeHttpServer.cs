@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -12,7 +13,8 @@ namespace CloudTv.Desktop.Services;
 /// </summary>
 public sealed class RangeHttpServer : IAsyncDisposable
 {
-    private readonly Stream _source;
+    private readonly Func<CancellationToken, Task<Stream>> _openStream;
+    private readonly bool _sharedSource;
     private readonly long _length;
     private readonly TcpListener _listener;
     private readonly CancellationTokenSource _stop = new();
@@ -22,13 +24,38 @@ public sealed class RangeHttpServer : IAsyncDisposable
     private readonly string _contentType;
     private readonly Task _acceptLoop;
     private CancellationTokenSource? _activeRequest;
+    private int _requestCounter;
 
     public string Url { get; }
 
     public RangeHttpServer(Stream source, string fileNameWithExtension)
+        : this(_ => Task.FromResult(source), source.Length, fileNameWithExtension, sharedSource: true)
     {
-        _source = source;
-        _length = source.Length;
+    }
+
+    /// <summary>
+    /// Concurrent mode: every HTTP request gets its own stream from
+    /// <paramref name="openStream"/>. Media players probe the container index
+    /// (MP4 moov / MKV cues) at the end of the file while still reading the
+    /// head, so those requests must not queue behind each other.
+    /// </summary>
+    public RangeHttpServer(
+        Func<CancellationToken, Task<Stream>> openStream,
+        long length,
+        string fileNameWithExtension)
+        : this(openStream, length, fileNameWithExtension, sharedSource: false)
+    {
+    }
+
+    private RangeHttpServer(
+        Func<CancellationToken, Task<Stream>> openStream,
+        long length,
+        string fileNameWithExtension,
+        bool sharedSource)
+    {
+        _openStream = openStream;
+        _sharedSource = sharedSource;
+        _length = length;
         _contentType = ContentTypeFor(fileNameWithExtension);
         _listener = new TcpListener(IPAddress.Loopback, 0);
         _listener.Start();
@@ -136,44 +163,100 @@ public sealed class RangeHttpServer : IAsyncDisposable
 
                 if (method == "HEAD") return;
 
+                Stream? ownStream = null;
+                Stream source;
                 CancellationTokenSource requestCts;
-                lock (_requestGate)
+                if (_sharedSource)
                 {
-                    // A media player opens a new range request when it seeks. The
-                    // previous read may be waiting for a slow piece; release it.
-                    _activeRequest?.Cancel();
+                    // One shared stream: requests take turns, and a new seek releases
+                    // the previous read that may be stuck on a slow piece.
+                    lock (_requestGate)
+                    {
+                        _activeRequest?.Cancel();
+                        requestCts = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+                        _activeRequest = requestCts;
+                    }
+                }
+                else
+                {
                     requestCts = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
-                    _activeRequest = requestCts;
                 }
 
                 var token = requestCts.Token;
+                var requestId = Interlocked.Increment(ref _requestCounter);
+                var stopwatch = Stopwatch.StartNew();
+                var firstByteAt = -1.0;
+                long sent = 0;
+                App.Log($"RangeReq #{requestId} start bytes={start}-{end} ({length / 1024d / 1024d:0.00} MB)");
                 var buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
                 try
                 {
-                    await _readLock.WaitAsync(token);
+                    var holdsLock = false;
+                    if (_sharedSource)
+                    {
+                        await _readLock.WaitAsync(token);
+                        holdsLock = true;
+                        if (stopwatch.ElapsedMilliseconds > 300)
+                        {
+                            App.Log($"RangeReq #{requestId} acquired read lock after {stopwatch.Elapsed.TotalSeconds:0.00}s");
+                        }
+                    }
+
+                    source = await _openStream(token);
+                    if (!_sharedSource)
+                    {
+                        ownStream = source;
+                    }
+
                     try
                     {
-                        _source.Seek(start, SeekOrigin.Begin);
+                        source.Seek(start, SeekOrigin.Begin);
                         var remaining = length;
-                        while (remaining > 0)
+                        while (remaining > 0 && IsClientConnected(client))
                         {
                             var want = (int)Math.Min(buffer.Length, remaining);
-                            var read = await _source.ReadAsync(buffer.AsMemory(0, want), token);
+                            var readStarted = stopwatch.Elapsed;
+                            var read = await source.ReadAsync(buffer.AsMemory(0, want), token);
                             if (read == 0) break;
+                            if (firstByteAt < 0)
+                            {
+                                firstByteAt = stopwatch.Elapsed.TotalSeconds;
+                                App.Log($"RangeReq #{requestId} first byte after {firstByteAt:0.00}s (read={read / 1024d:0} KB took {(stopwatch.Elapsed - readStarted).TotalSeconds:0.00}s)");
+                            }
+
                             await network.WriteAsync(buffer.AsMemory(0, read), token);
                             remaining -= read;
+                            sent += read;
                         }
 
                         await network.FlushAsync(token);
+                        App.Log($"RangeReq #{requestId} done bytes={sent / 1024d / 1024d:0.00} MB ttfb={firstByteAt:0.00}s total={stopwatch.Elapsed.TotalSeconds:0.00}s");
                     }
                     finally
                     {
-                        _readLock.Release();
+                        if (holdsLock)
+                        {
+                            _readLock.Release();
+                        }
                     }
+                }
+                catch (OperationCanceledException)
+                {
+                    App.Log($"RangeReq #{requestId} cancelled after {stopwatch.Elapsed.TotalSeconds:0.00}s sent={sent / 1024d / 1024d:0.00} MB ttfb={firstByteAt:0.00}s");
+                    throw;
                 }
                 finally
                 {
                     ArrayPool<byte>.Shared.Return(buffer);
+                    if (ownStream is not null)
+                    {
+                        try { await ownStream.DisposeAsync(); } catch { }
+                    }
+
+                    if (!_sharedSource)
+                    {
+                        requestCts.Dispose();
+                    }
                 }
             }
             catch (OperationCanceledException) { }
@@ -181,6 +264,20 @@ public sealed class RangeHttpServer : IAsyncDisposable
             {
                 App.Log("RangeHttpServer read failed: " + ex.Message);
             }
+        }
+    }
+
+    /// <summary>True while the player still has its socket open for this request.</summary>
+    private static bool IsClientConnected(TcpClient client)
+    {
+        try
+        {
+            var socket = client.Client;
+            return !socket.Poll(0, SelectMode.SelectRead) || socket.Available > 0;
+        }
+        catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
+        {
+            return false;
         }
     }
 

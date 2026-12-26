@@ -19,7 +19,6 @@ public sealed partial class PlayerPage : Page
     private PlaybackStartRequest? _request;
     private TorrentSession? _torrentSession;
     private RangeHttpServer? _directRangeServer;
-    private Stream? _directRangeStream;
     private MpvPlaybackSession? _mpv;
     private CancellationTokenSource? _playCts;
     private DispatcherQueueTimer? _timer;
@@ -35,6 +34,7 @@ public sealed partial class PlayerPage : Page
     private bool _autoSubtitleLoaded;
     private DateTime _lastProgressSavedAt = DateTime.MinValue;
     private bool _isFullScreen;
+    private Thickness _normalRootMargin;
     private string? _currentMediaUrl;
     private string? _subtitleFilePath;
     private CancellationTokenSource? _alignCts;
@@ -44,6 +44,7 @@ public sealed partial class PlayerPage : Page
     public PlayerPage()
     {
         InitializeComponent();
+        _normalRootMargin = PlayerRoot.Margin;
     }
 
     protected override async void OnNavigatedTo(NavigationEventArgs e)
@@ -274,16 +275,16 @@ public sealed partial class PlayerPage : Page
             var cookie = CloudCredentialStore.Get(provider)?.Cookie
                          ?? throw new InvalidOperationException("网盘登录会话已失效，请重新扫码登录。");
             var isBaidu = provider == "baidu";
-            var stream = new HttpRangeStream(
-                request.DirectUrl!,
-                request.DirectLength,
-                cookie,
-                isBaidu ? "https://pan.baidu.com/" : "https://pan.quark.cn/",
-                isBaidu
-                    ? "netdisk"
-                    : QuarkAccountService.UserAgent);
-            var rangeServer = new RangeHttpServer(stream, fileName);
-            _directRangeStream = stream;
+            var referer = isBaidu ? "https://pan.baidu.com/" : "https://pan.quark.cn/";
+            var userAgent = isBaidu ? "netdisk" : QuarkAccountService.UserAgent;
+            var directUrl = request.DirectUrl!;
+            var directLength = request.DirectLength;
+            // One HTTP range connection per request so the player's head and
+            // container-index (tail) reads run in parallel.
+            var rangeServer = new RangeHttpServer(
+                _ => Task.FromResult<Stream>(new HttpRangeStream(directUrl, directLength, cookie, referer, userAgent)),
+                directLength,
+                fileName);
             _directRangeServer = rangeServer;
             playbackUrl = rangeServer.Url;
             LoadingDetail.Text = $"文件：{Path.GetFileName(fileName)}\n已通过本机 Range 中转读取{providerLabel}片源…";
@@ -1227,9 +1228,6 @@ public sealed partial class PlayerPage : Page
             try { await directServer.DisposeAsync(); } catch { }
         }
 
-        var directStream = _directRangeStream;
-        _directRangeStream = null;
-        try { directStream?.Dispose(); } catch { }
     }
 
     private void Back_Click(object sender, RoutedEventArgs e) => App.Shell.GoBack("home");
@@ -1252,6 +1250,13 @@ public sealed partial class PlayerPage : Page
             _isFullScreen = fullScreen;
             ToolTipService.SetToolTip(FullScreenButton, fullScreen ? "退出全屏" : "全屏");
             FullScreenButtonText.Text = fullScreen ? "退出全屏" : "全屏";
+            // Real fullscreen: drop the page margin and the header / transport /
+            // source rows so the video surface fills the whole display. Escape or
+            // F11 brings the controls back.
+            PlayerRoot.Margin = fullScreen ? new Thickness(0) : _normalRootMargin;
+            PlayerHeader.Visibility = fullScreen ? Visibility.Collapsed : Visibility.Visible;
+            SeekRow.Visibility = fullScreen ? Visibility.Collapsed : Visibility.Visible;
+            BottomInfoRow.Visibility = fullScreen ? Visibility.Collapsed : Visibility.Visible;
         }
         catch (Exception ex)
         {
@@ -1274,6 +1279,29 @@ public sealed partial class PlayerPage : Page
     }
 
     internal bool IsFullScreenForSmoke => _isFullScreen;
+
+    internal bool FullScreenLayoutForSmoke =>
+        _isFullScreen && PlayerHeader.Visibility == Visibility.Collapsed &&
+        SeekRow.Visibility == Visibility.Collapsed && BottomInfoRow.Visibility == Visibility.Collapsed &&
+        PlayerRoot.Margin == new Thickness(0);
+
+    private void FullScreenShortcut_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        if (sender.Key == Windows.System.VirtualKey.Escape)
+        {
+            if (!_isFullScreen)
+            {
+                return;
+            }
+
+            args.Handled = true;
+            SetFullScreen(false);
+            return;
+        }
+
+        args.Handled = true;
+        SetFullScreen(!_isFullScreen);
+    }
 
     private void ChooseSource_Click(object sender, RoutedEventArgs e)
     {

@@ -373,8 +373,8 @@ public static class SmokeRunner
                         await Task.Delay(350);
                         checks.Add(new Check(
                             "播放器可进入全屏",
-                            fullScreenEntered && player.IsFullScreenForSmoke,
-                            $"fullScreen={fullScreenEntered && player.IsFullScreenForSmoke}"));
+                            fullScreenEntered && player.IsFullScreenForSmoke && player.FullScreenLayoutForSmoke,
+                            $"fullScreen={fullScreenEntered && player.IsFullScreenForSmoke}, layout={player.FullScreenLayoutForSmoke}"));
                         player.ToggleFullScreenForSmoke();
                         await Task.Delay(350);
                     }

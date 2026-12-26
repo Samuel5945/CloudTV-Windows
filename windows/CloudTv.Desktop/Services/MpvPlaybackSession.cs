@@ -95,6 +95,9 @@ public sealed class MpvPlaybackSession : IAsyncDisposable
                          hardwareDecoding ? "--hwdec=auto-safe" : "--hwdec=no",
                          "--demuxer-max-bytes=64MiB",
                          "--demuxer-readahead-secs=30",
+                         // Avoid a seek to the last cluster just to refine the duration;
+                         // on a torrent stream that is another whole piece to download.
+                         "--demuxer-mkv-probe-video-duration=no",
                          "--volume=80",
                          "--wid=" + hwnd.ToInt64().ToString(CultureInfo.InvariantCulture),
                          @"--input-ipc-server=\\.\pipe\" + pipeName,

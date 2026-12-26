@@ -1,7 +1,8 @@
 using CloudTv.Desktop.Models;
-using MonoTorrent;
-using MonoTorrent.Client;
+using System.Net;
 using System.Text.RegularExpressions;
+using TorrentSharp.Wrap;
+using TorrentSharp.Wrap.Enums;
 
 namespace CloudTv.Desktop.Services;
 
@@ -16,9 +17,15 @@ public sealed record TorrentStatus(
     string? FileName = null);
 
 /// <summary>
-/// Real P2P playback backend: MonoTorrent fetches the selected torrent's
-/// metadata, marks the chosen video file as high priority, exposes a seekable
-/// stream, and RangeHttpServer serves it to mpv over a token-protected loopback URL.
+/// Real P2P playback backend: libtorrent (via TorrentSharp.Wrap) fetches the
+/// torrent metadata, prioritises the chosen video file, and exposes its data
+/// through TorrentManager.OpenFileStream (piece-deadline driven reads).
+/// RangeHttpServer serves that stream to mpv over a token-protected loopback URL.
+///
+/// The previous MonoTorrent engine was replaced: on the same magnet and
+/// network libtorrent reached multi-MB/s while MonoTorrent topped out around
+/// 0.1-0.25 MB/s (its per-peer request pipeline and connection handling are
+/// much weaker).
 /// </summary>
 public sealed class TorrentStreamService : IAsyncDisposable
 {
@@ -30,7 +37,7 @@ public sealed class TorrentStreamService : IAsyncDisposable
     };
 
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private ClientEngine? _engine;
+    private TorrentClient? _client;
     private string _cacheRoot = string.Empty;
     private TorrentSession? _current;
     private bool _disposed;
@@ -62,7 +69,7 @@ public sealed class TorrentStreamService : IAsyncDisposable
             }
 
             _cacheRoot = cacheRoot;
-            var engine = GetEngine(cacheRoot);
+            var client = GetClient(cacheRoot);
             if (_current is not null)
             {
                 var old = _current;
@@ -70,36 +77,38 @@ public sealed class TorrentStreamService : IAsyncDisposable
                 try { await old.DisposeAsync(); } catch { /* the old session is already going away */ }
             }
 
-            MagnetLink? magnet = null;
-            if (!string.IsNullOrWhiteSpace(source.MagnetUri) && MagnetLink.TryParse(source.MagnetUri, out var parsed))
+            var magnet = source.MagnetUri;
+            if (string.IsNullOrWhiteSpace(magnet) && !string.IsNullOrWhiteSpace(source.InfoHash))
             {
-                magnet = parsed;
-            }
-            else if (!string.IsNullOrWhiteSpace(source.InfoHash))
-            {
-                magnet = new MagnetLink(InfoHash.FromHex(source.InfoHash), source.FileName);
+                magnet = "magnet:?xt=urn:btih:" + source.InfoHash;
             }
 
-            if (magnet is null)
+            if (string.IsNullOrWhiteSpace(magnet))
             {
                 throw new InvalidOperationException("无法解析这个片源的磁力链接。");
             }
 
-            var workDirectory = Path.Combine(cacheRoot, "torrents", source.InfoHash.ToLowerInvariant());
+            var hash = source.InfoHash;
+            if (string.IsNullOrWhiteSpace(hash))
+            {
+                var match = Regex.Match(magnet, "urn:btih:([A-Za-z0-9]+)", RegexOptions.IgnoreCase);
+                hash = match.Success ? match.Groups[1].Value.ToLowerInvariant() : Guid.NewGuid().ToString("N");
+            }
+
+            var workDirectory = Path.Combine(cacheRoot, "torrents", hash.ToLowerInvariant());
             Directory.CreateDirectory(workDirectory);
-            App.Log($"Torrent start hash={source.InfoHash} fileIdx={source.FileIndex?.ToString() ?? "auto"} origin={source.Origin} trackers={magnet.AnnounceUrls.Count}");
+            App.Log($"Torrent start(engine=libtorrent) hash={hash} fileIdx={source.FileIndex?.ToString() ?? "auto"} origin={source.Origin}");
 
             TorrentManager? manager = null;
-            Stream? stream = null;
             RangeHttpServer? server = null;
             try
             {
-                manager = await engine.AddStreamingAsync(magnet, workDirectory);
-                await manager.StartAsync();
+                manager = client.AttachMagnet(magnet, workDirectory);
+                manager.Start();
 
                 using var metadataCts = CancellationTokenSource.CreateLinkedTokenSource(token);
                 metadataCts.CancelAfter(TimeSpan.FromSeconds(60));
-                var metadataTask = manager.WaitForMetadataAsync(metadataCts.Token);
+                var metadataTask = manager.WaitForMetadata(metadataCts.Token);
                 progress.Report(Status(manager, "metadata", "正在向节点获取种子元数据…"));
 
                 var lastLog = DateTime.UtcNow;
@@ -107,12 +116,15 @@ public sealed class TorrentStreamService : IAsyncDisposable
                 {
                     await Task.WhenAny(metadataTask, Task.Delay(500, token));
                     token.ThrowIfCancellationRequested();
-                    progress.Report(Status(manager, "metadata",
-                        $"正在向节点获取种子元数据… 已连接 {manager.OpenConnections} 个节点"));
+                    var live = Status(manager, "metadata", "正在向节点获取种子元数据…");
+                    progress.Report(live with
+                    {
+                        Message = $"正在向节点获取种子元数据… 已连接 {live.Connections} 个节点",
+                    });
                     if (DateTime.UtcNow - lastLog > TimeSpan.FromSeconds(15))
                     {
                         lastLog = DateTime.UtcNow;
-                        App.Log($"Torrent metadata wait: state={manager.State} connections={manager.OpenConnections} rate={manager.Monitor.DownloadRate:0} dht={_engine?.Dht?.State}");
+                        App.Log($"Torrent metadata wait: conn={live.Connections} rate={live.BytesPerSecond:0}");
                     }
                 }
 
@@ -122,12 +134,13 @@ public sealed class TorrentStreamService : IAsyncDisposable
                 }
                 catch (OperationCanceledException) when (!token.IsCancellationRequested)
                 {
-                    App.Log($"Torrent metadata timeout: state={manager.State} connections={manager.OpenConnections} download={manager.Monitor.DownloadRate:0}");
+                    var live = Status(manager, "metadata", "metadata timeout");
+                    App.Log($"Torrent metadata timeout: conn={live.Connections} rate={live.BytesPerSecond:0}");
                     throw new TimeoutException("获取种子元数据超时（60 秒）。可能暂时没有可用节点，点「重试」或换一个片源试试。");
                 }
 
                 token.ThrowIfCancellationRequested();
-                App.Log($"Torrent metadata OK: name={manager.Torrent?.Name} files={manager.Files.Count}");
+                App.Log($"Torrent metadata OK: name={manager.Info?.Metadata?.Name} files={manager.Files.Count}");
                 progress.Report(Status(manager, "metadata", "已获取种子元数据，正在选择视频文件…"));
 
                 var chosen = ChooseVideoFile(manager.Files, source.FileIndex, item.IsSeries, season, episode);
@@ -136,21 +149,33 @@ public sealed class TorrentStreamService : IAsyncDisposable
                     throw new InvalidOperationException("这个种子里没有找到可播放的视频文件。");
                 }
 
+                var chosenIndex = chosen.Info.Index;
+                var chosenPath = chosen.Path;
+                var chosenSize = chosen.Info.FileSize;
+
                 foreach (var file in manager.Files)
                 {
-                    await manager.SetFilePriorityAsync(file, ReferenceEquals(file, chosen) ? Priority.High : Priority.DoNotDownload);
+                    file.Priority = ReferenceEquals(file, chosen) ? FileDownloadPriority.High : FileDownloadPriority.DoNotDownload;
                 }
 
                 progress.Report(Status(manager, "file", $"正在准备文件：{Path.GetFileName(chosen.Path)}"));
-                var streamProvider = manager.StreamProvider
-                                     ?? throw new InvalidOperationException("这个种子没有启用流式读取。");
-                stream = await streamProvider.CreateStreamAsync(chosen, prebuffer: false, token);
-                server = new RangeHttpServer(stream, chosen.Path);
-                var session = new TorrentSession(this, manager, chosen.Path, chosen.Length, server, stream);
+
+                var pieceMap = manager.MapFileRange(chosenIndex, 0, 1);
+                var tailPiece = manager.MapFileRange(chosenIndex, Math.Max(0, chosenSize - 1), 1).Piece;
+                App.Log($"Torrent layout: pieces={manager.PieceCount} chosen={chosen.Info.Name} size={chosenSize} firstPiece={pieceMap.Piece} tailPiece={tailPiece} pieceLen={pieceMap.Length}");
+
+                var managerForStream = manager;
+                server = new RangeHttpServer(
+                    _ => Task.FromResult<Stream>(managerForStream.OpenFileStream(chosenIndex, TimeSpan.FromMinutes(10))),
+                    chosenSize,
+                    chosenPath);
+
+                var session = new TorrentSession(this, client, manager, chosenPath, chosenSize, server);
                 _current = session;
                 manager = null;
-                stream = null;
                 server = null;
+
+                _ = TraceStartupAsync(session.Manager, DateTime.UtcNow);
                 progress.Report(session.Snapshot("ready", "片源已就绪，正在启动播放器…"));
                 return session;
             }
@@ -161,11 +186,10 @@ public sealed class TorrentStreamService : IAsyncDisposable
                     try { await server.DisposeAsync(); } catch { }
                 }
 
-                stream?.Dispose();
                 if (manager is not null)
                 {
-                    try { await manager.StopAsync(); } catch { }
-                    try { await engine.RemoveAsync(manager); } catch { }
+                    try { manager.Stop(); } catch { }
+                    try { client.DetachTorrent(manager); } catch { }
                 }
 
                 throw;
@@ -177,32 +201,89 @@ public sealed class TorrentStreamService : IAsyncDisposable
         }
     }
 
-    private ClientEngine GetEngine(string cacheRoot)
+    private TorrentClient GetClient(string cacheRoot)
     {
-        if (_engine is not null)
+        if (_client is not null)
         {
-            return _engine;
+            return _client;
         }
 
         var engineCache = Path.Combine(cacheRoot, ".engine");
         Directory.CreateDirectory(engineCache);
-        var settings = new EngineSettingsBuilder
+        var stateFile = Path.Combine(engineCache, "dht.state");
+        byte[]? state = null;
+        try
         {
-            AllowPortForwarding = false,
-            // Keep this aligned with tools/TorrentProbe, which reliably resolves
-            // metadata from a cold cache: no persisted DHT/fast-resume state and
-            // no upload cap. (Auto-resume can be reintroduced after it is tested.)
-            AutoSaveLoadDhtCache = false,
-            AutoSaveLoadFastResume = false,
-            AutoSaveLoadMagnetLinkMetadata = false,
-            CacheDirectory = engineCache,
-        }.ToSettings();
-        _engine = new ClientEngine(settings);
-        return _engine;
+            if (File.Exists(stateFile) && new FileInfo(stateFile).Length > 0)
+            {
+                state = File.ReadAllBytes(stateFile);
+            }
+        }
+        catch
+        {
+        }
+
+        _client = new TorrentClient(options =>
+        {
+            options
+                .Network(net => net.ListenOn(IPAddress.Any, 6881))
+                .Discovery(discovery => discovery.Dht(true, null).Lsd())
+                .Limits(limits => limits.Connections(500).Upload(512 * 1024))
+                .Notifications(notifications => notifications.Categories(
+                    NotificationCategories.Status | NotificationCategories.Storage | NotificationCategories.Tracker))
+                .Storage(storage => storage.DefaultDownloadPath(cacheRoot));
+            if (state is not null)
+            {
+                options.State(state);
+            }
+        });
+
+        try
+        {
+            var fresh = _client.GetState();
+            if (fresh.Length > 0)
+            {
+                File.WriteAllBytes(stateFile, fresh);
+            }
+        }
+        catch
+        {
+        }
+
+        return _client;
     }
 
-    private static ITorrentManagerFile? ChooseVideoFile(
-        IList<ITorrentManagerFile> files,
+    /// <summary>Startup diagnostics: peers, unchoked count, rate for the first minute.</summary>
+    private static async Task TraceStartupAsync(TorrentManager manager, DateTime started)
+    {
+        var lastSummary = 0;
+        for (var tick = 0; tick < 60; tick++)
+        {
+            await Task.Delay(1000);
+            try
+            {
+                var s = manager.GetCurrentStatus();
+                if (s.State is TorrentState.Finished or TorrentState.Errored)
+                {
+                    return;
+                }
+
+                var elapsed = (int)(DateTime.UtcNow - started).TotalSeconds;
+                if (elapsed - lastSummary >= 5)
+                {
+                    lastSummary = elapsed;
+                    App.Log($"TorrentPeers t={elapsed}s state={s.State} conn={s.PeerCount} seeds={s.SeedCount} rate={s.DownloadRate / 1024}KB/s progress={s.Progress * 100:0.00}%");
+                }
+            }
+            catch
+            {
+                return;
+            }
+        }
+    }
+
+    private static TorrentManagerFile? ChooseVideoFile(
+        IReadOnlyList<TorrentManagerFile> files,
         int? fileIndex,
         bool isSeries,
         int season,
@@ -211,21 +292,21 @@ public sealed class TorrentStreamService : IAsyncDisposable
         if (fileIndex is >= 0 && fileIndex.Value < files.Count)
         {
             var hinted = files[fileIndex.Value];
-            if (hinted.Length >= 5 * 1024 * 1024 && IsVideo(hinted.Path))
+            if (hinted.Info.FileSize >= 5 * 1024 * 1024 && IsVideo(hinted.Path))
             {
                 return hinted;
             }
         }
 
         var videos = files
-            .Where(file => file.Length >= 5 * 1024 * 1024 && IsVideo(file.Path))
+            .Where(file => file.Info.FileSize >= 5 * 1024 * 1024 && IsVideo(file.Path))
             .ToList();
 
         if (isSeries)
         {
             var episodePattern = $@"(?i)(?:s0*{season}[ ._\-]*e0*{episode}(?!\d)|(?:^|[^0-9]){season}x0*{episode}(?!\d))";
             var matching = videos.FirstOrDefault(file =>
-                System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(file.Path), episodePattern));
+                Regex.IsMatch(Path.GetFileName(file.Path), episodePattern));
             if (matching is not null)
             {
                 return matching;
@@ -234,9 +315,9 @@ public sealed class TorrentStreamService : IAsyncDisposable
 
         return videos
             .Where(file => !Regex.IsMatch(file.Path, @"(?i)(?:^|[.\s_\-\[\(])(trailer|teaser|sample)(?:[.\s_\]\)\-]|$)"))
-            .OrderByDescending(file => file.Length)
+            .OrderByDescending(file => file.Info.FileSize)
             .FirstOrDefault()
-            ?? videos.OrderByDescending(file => file.Length).FirstOrDefault();
+            ?? videos.OrderByDescending(file => file.Info.FileSize).FirstOrDefault();
     }
 
     private static bool IsVideo(string path) => VideoExtensions.Contains(Path.GetExtension(path));
@@ -249,10 +330,11 @@ public sealed class TorrentStreamService : IAsyncDisposable
         var connections = 0;
         try
         {
-            percent = manager.Progress;
-            rate = manager.Monitor.DownloadRate;
-            downloaded = (long)manager.Monitor.DataBytesReceived;
-            connections = manager.OpenConnections;
+            var s = manager.GetCurrentStatus();
+            percent = s.Progress * 100;
+            rate = s.DownloadRate;
+            downloaded = s.BytesDownloaded;
+            connections = s.PeerCount;
         }
         catch
         {
@@ -264,14 +346,14 @@ public sealed class TorrentStreamService : IAsyncDisposable
 
     internal async Task ReleaseAsync(TorrentManager manager)
     {
-        if (_engine is null)
+        if (_client is null)
         {
             return;
         }
 
         try
         {
-            await _engine.RemoveAsync(manager);
+            _client.DetachTorrent(manager);
         }
         catch
         {
@@ -293,11 +375,10 @@ public sealed class TorrentStreamService : IAsyncDisposable
             _current = null;
         }
 
-        if (_engine is not null)
+        if (_client is not null)
         {
-            try { await _engine.StopAllAsync(); } catch { }
-            try { _engine.Dispose(); } catch { }
-            _engine = null;
+            try { _client.Dispose(); } catch { }
+            _client = null;
         }
     }
 }
@@ -305,27 +386,35 @@ public sealed class TorrentStreamService : IAsyncDisposable
 public sealed class TorrentSession : IAsyncDisposable
 {
     private readonly TorrentStreamService _owner;
+    private readonly TorrentClient _client;
     private readonly TorrentManager _manager;
-    private readonly Stream _sourceStream;
     private readonly RangeHttpServer _server;
     private int _disposed;
+    private volatile TorrentStatus _live = new("playing", "正在连接 P2P 节点…");
+    private readonly Timer _statsTimer;
 
     internal TorrentSession(
         TorrentStreamService owner,
+        TorrentClient client,
         TorrentManager manager,
         string fileName,
         long fileLength,
-        RangeHttpServer server,
-        Stream sourceStream)
+        RangeHttpServer server)
     {
         _owner = owner;
+        _client = client;
         _manager = manager;
         FileName = fileName;
         FileLength = fileLength;
         _server = server;
-        _sourceStream = sourceStream;
         Url = server.Url;
+        // Poll libtorrent on a background timer; the UI thread only reads the
+        // cached value. Calling into the native session from the UI thread while
+        // stream reads are in flight risked blocking the dispatcher.
+        _statsTimer = new Timer(_ => RefreshLive(), null, 500, 500);
     }
+
+    internal TorrentManager Manager => _manager;
 
     public string Url { get; }
     public string FileName { get; }
@@ -333,12 +422,31 @@ public sealed class TorrentSession : IAsyncDisposable
 
     public TorrentStatus Snapshot(string stage = "playing", string? message = null)
     {
-        var status = TorrentStreamService.Status(_manager, stage, message ?? "正在播放（P2P 边下边播）");
+        var status = _live;
         return status with
         {
+            Stage = stage,
+            Message = message ?? status.Message,
             TotalBytes = FileLength,
             FileName = Path.GetFileName(FileName),
         };
+    }
+
+    private void RefreshLive()
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            _live = TorrentStreamService.Status(_manager, "playing", "正在播放（P2P 边下边播）");
+        }
+        catch
+        {
+            // The session may be tearing down.
+        }
     }
 
     public async ValueTask DisposeAsync()
@@ -349,19 +457,8 @@ public sealed class TorrentSession : IAsyncDisposable
         }
 
         try { await _server.DisposeAsync(); } catch { }
-        try { _sourceStream.Dispose(); } catch { }
-        try
-        {
-            if (_manager.State != TorrentState.Stopped)
-            {
-                await _manager.StopAsync();
-            }
-        }
-        catch
-        {
-            // Shutting down the torrent is best-effort.
-        }
-
+        try { await _statsTimer.DisposeAsync(); } catch { }
+        try { _manager.Stop(); } catch { }
         await _owner.ReleaseAsync(_manager);
         if (ReferenceEquals(_owner.Current, this))
         {
