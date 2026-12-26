@@ -1,0 +1,36 @@
+[package]
+name = "cloudtv-next"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "cloudtv-ime-spike"
+path = "src/main.rs"
+
+[[bin]]
+name = "cloudtv-next"
+path = "src/bin/cloudtv.rs"
+
+[dependencies]
+gpui = "0.3.0"
+gpui_platform = "0.3.0"
+unicode-segmentation = "1"
+anyhow = "1"
+log = "0.4"
+raw-window-handle = "0.6"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", features = ["blocking", "json"] }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+urlencoding = "2"
+regex = "1"
+librqbit = { version = "9.1.0", features = ["http-api", "tracing-subscriber-utils"] }
+librqbit-dualstack-sockets = "0.7"
+tokio = { version = "1", features = ["rt-multi-thread", "time", "net", "io-util", "sync"] }
+tracing = "0.1"
+tracing-subscriber = "0.3"
+base64 = "0.22"
+
+[profile.dev]
+debug = "line-tables-only"

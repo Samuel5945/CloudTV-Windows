@@ -1,0 +1,2032 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use cloudtv_next::cloud::{
+    self, CloudFile, CloudSession, CloudShare, CloudShareFile,
+};
+use cloudtv_next::cloud_stream::LocalCloudStream;
+use cloudtv_next::models::{MediaItem, SourceCandidate};
+use cloudtv_next::player::{self, PlayerHandle};
+use cloudtv_next::sources;
+use cloudtv_next::state::{default_data_root, StateStore};
+use cloudtv_next::text_input::{self, TextInput};
+use cloudtv_next::tmdb;
+use cloudtv_next::torrent::TorrentPlayback;
+use gpui::{
+    AnyElement, App, Bounds, ClickEvent, Context, Entity, FontWeight, SharedString, Window,
+    WindowBounds, WindowOptions, canvas, div, prelude::*, px, rgb, size,
+};
+use gpui_platform::application;
+
+const BG: u32 = 0x070d17;
+const SIDEBAR: u32 = 0x0b1422;
+const PANEL: u32 = 0x101c2e;
+const PANEL_HOVER: u32 = 0x17263b;
+const TEXT: u32 = 0xe6edf7;
+const MUTED: u32 = 0x8ea3bf;
+const FAINT: u32 = 0x5d718b;
+const ACCENT: u32 = 0x7dccff;
+const ACCENT_BG: u32 = 0x14314a;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Page {
+    Home,
+    Search,
+    Cloud,
+    Favorites,
+    History,
+    Settings,
+    Detail,
+    Player,
+}
+
+struct CloudTv {
+    page: Page,
+    store: StateStore,
+    movies: Vec<MediaItem>,
+    series: Vec<MediaItem>,
+    selected: Option<MediaItem>,
+    loading: bool,
+    error: Option<String>,
+    notice: Option<String>,
+    query_input: Entity<TextInput>,
+    search_results: Vec<MediaItem>,
+    search_loading: bool,
+    search_error: Option<String>,
+    search_query: String,
+    sources: Vec<SourceCandidate>,
+    sources_loading: bool,
+    sources_error: Option<String>,
+    sources_generation: u64,
+    detail_season: i32,
+    detail_episode: i32,
+    player: Option<PlayerHandle>,
+    player_title: String,
+    player_error: Option<String>,
+    magnet: Option<TorrentPlayback>,
+    cloud_session: Option<CloudSession>,
+    cloud_files: Vec<CloudFile>,
+    cloud_loading: bool,
+    cloud_error: Option<String>,
+    cloud_stack: Vec<(String, String)>,
+    cloud_generation: u64,
+    cloud_proxy: Option<LocalCloudStream>,
+    share_results: Vec<CloudShare>,
+    share_loading: bool,
+    share_error: Option<String>,
+    share_keyword: String,
+    share_searched: bool,
+    share_generation: u64,
+    share_open_url: Option<String>,
+    share_files: Vec<CloudShareFile>,
+    share_files_loading: bool,
+    share_files_error: Option<String>,
+    share_files_generation: u64,
+    share_play_pending: bool,
+}
+
+impl CloudTv {
+    fn new(cx: &mut Context<Self>) -> Self {
+        let store = StateStore::open(default_data_root());
+        let query_input = cx.new(|cx| TextInput::new(cx, "搜索片名、演员、类型…"));
+        let cloud_session = cloud::load_session(&store.root, "quark");
+        let mut app = Self {
+            page: Page::Home,
+            store,
+            movies: Vec::new(),
+            series: Vec::new(),
+            selected: None,
+            loading: false,
+            error: None,
+            notice: None,
+            query_input,
+            search_results: Vec::new(),
+            search_loading: false,
+            search_error: None,
+            search_query: String::new(),
+            sources: Vec::new(),
+            sources_loading: false,
+            sources_error: None,
+            sources_generation: 0,
+            detail_season: 0,
+            detail_episode: 0,
+            player: None,
+            player_title: String::new(),
+            player_error: None,
+            magnet: None,
+            cloud_session,
+            cloud_files: Vec::new(),
+            cloud_loading: false,
+            cloud_error: None,
+            cloud_stack: vec![("0".to_string(), "根目录".to_string())],
+            cloud_generation: 0,
+            cloud_proxy: None,
+            share_results: Vec::new(),
+            share_loading: false,
+            share_error: None,
+            share_keyword: String::new(),
+            share_searched: false,
+            share_generation: 0,
+            share_open_url: None,
+            share_files: Vec::new(),
+            share_files_loading: false,
+            share_files_error: None,
+            share_files_generation: 0,
+            share_play_pending: false,
+        };
+        app.load_discover(cx);
+        app
+    }
+
+    fn load_discover(&mut self, cx: &mut Context<Self>) {
+        self.loading = true;
+        self.error = None;
+        cx.notify();
+
+        let task = cx.background_spawn(async move {
+            let client = tmdb::http_client()?;
+            let movies = tmdb::fetch_catalog(&client, "movie", "tmdb.top", None)?;
+            let series = tmdb::fetch_catalog(&client, "series", "tmdb.top", None)?;
+            anyhow::Ok((movies, series))
+        });
+
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.loading = false;
+                match result {
+                    Ok((movies, series)) => {
+                        this.movies = movies;
+                        this.series = series;
+                        this.error = None;
+                    }
+                    Err(error) => {
+                        this.error = Some(format!("{error:#}"));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn load_search(&mut self, cx: &mut Context<Self>) {
+        let query = self.query_input.read(cx).text().to_string();
+        self.search_query = query.trim().to_string();
+        self.search_error = None;
+        if self.search_query.is_empty() {
+            self.search_results.clear();
+            self.search_loading = false;
+            cx.notify();
+            return;
+        }
+
+        self.search_loading = true;
+        cx.notify();
+        let query_for_task = self.search_query.clone();
+        let task = cx.background_spawn(async move {
+            let client = tmdb::http_client()?;
+            tmdb::search(&client, &query_for_task, None)
+        });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.search_loading = false;
+                match result {
+                    Ok(mut items) => {
+                        items.truncate(36);
+                        this.search_results = items;
+                        this.search_error = None;
+                    }
+                    Err(error) => {
+                        this.search_results.clear();
+                        this.search_error = Some(format!("{error:#}"));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn load_shares(&mut self, cx: &mut Context<Self>) {
+        let keyword = self.share_keyword.trim().to_string();
+        if keyword.is_empty() {
+            self.share_error = Some("没有可搜索的片名。".to_string());
+            cx.notify();
+            return;
+        }
+        self.share_loading = true;
+        self.share_error = None;
+        self.share_searched = true;
+        self.share_open_url = None;
+        self.share_files.clear();
+        self.share_files_loading = false;
+        self.share_files_error = None;
+        self.share_play_pending = false;
+        self.share_generation = self.share_generation.wrapping_add(1);
+        self.share_files_generation = self.share_files_generation.wrapping_add(1);
+        let generation = self.share_generation;
+        cx.notify();
+        let task = cx.background_spawn(async move { cloud::search_quark_shares(&keyword) });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                if generation != this.share_generation {
+                    return;
+                }
+                this.share_loading = false;
+                match result {
+                    Ok(shares) => {
+                        this.share_results = shares;
+                        this.share_error = None;
+                    }
+                    Err(error) => {
+                        this.share_results.clear();
+                        this.share_error = Some(format!("{error:#}"));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn open_share_files(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(share) = self.share_results.get(index).cloned() else {
+            return;
+        };
+        self.share_open_url = Some(share.url.clone());
+        self.share_files.clear();
+        self.share_files_error = None;
+        self.share_files_loading = true;
+        self.share_play_pending = false;
+        self.share_files_generation = self.share_files_generation.wrapping_add(1);
+        let generation = self.share_files_generation;
+        cx.notify();
+        let task = cx.background_spawn(async move { cloud::list_quark_share_files(&share) });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                if generation != this.share_files_generation {
+                    return;
+                }
+                this.share_files_loading = false;
+                match result {
+                    Ok(files) => {
+                        this.share_files = files;
+                        this.share_files_error = None;
+                    }
+                    Err(error) => {
+                        this.share_files.clear();
+                        this.share_files_error = Some(format!("{error:#}"));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn render_search(&self, cx: &mut Context<Self>) -> AnyElement {
+        let input = div()
+            .flex_1()
+            .flex()
+            .flex_col()
+            .child(self.query_input.clone());
+        let search_button = div()
+            .id("search-submit")
+            .h(px(42.))
+            .px_5()
+            .rounded_md()
+            .bg(rgb(ACCENT))
+            .text_color(rgb(0x06111e))
+            .font_weight(FontWeight::SEMIBOLD)
+            .flex()
+            .items_center()
+            .cursor_pointer()
+            .hover(|style| style.bg(rgb(0xa8deff)))
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.load_search(cx)))
+            .child("搜索");
+
+        let mut body = div()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .child(div().text_3xl().font_weight(FontWeight::BOLD).text_color(rgb(TEXT)).child("搜索"))
+            .child(div().text_sm().text_color(rgb(MUTED)).child("在线 TMDB 搜索 · 支持中文输入（IME）"))
+            .child(div().flex().items_center().gap_3().child(input).child(search_button));
+
+        if self.search_loading {
+            body = body.child(div().text_sm().text_color(rgb(MUTED)).child(format!("正在搜索「{}」…", self.search_query)));
+        }
+        if let Some(error) = &self.search_error {
+            body = body.child(
+                div()
+                    .rounded_lg()
+                    .bg(rgb(0x32141c))
+                    .border_1()
+                    .border_color(rgb(0x6b2d3e))
+                    .p_3()
+                    .text_sm()
+                    .text_color(rgb(0xffc0cc))
+                    .child(format!("搜索失败：{error}")),
+            );
+        }
+        if !self.search_loading && self.search_error.is_none() && !self.search_query.is_empty() {
+            if self.search_results.is_empty() {
+                body = body.child(
+                    div()
+                        .text_sm()
+                        .text_color(rgb(MUTED))
+                        .child(format!("没有找到「{}」相关结果。", self.search_query)),
+                );
+            } else {
+                body = body.child(self.render_cards("搜索结果", &self.search_results, cx));
+            }
+        } else if self.search_query.is_empty() && !self.search_loading {
+            body = body.child(
+                div()
+                    .rounded_lg()
+                    .bg(rgb(PANEL))
+                    .p_4()
+                    .text_sm()
+                    .text_color(rgb(MUTED))
+                    .child("输入片名后点「搜索」。中文输入走 GPUI IME 路径，已在 spike 中验证。"),
+            );
+        }
+        body.into_any_element()
+    }
+
+    fn open_detail(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.player = None;
+        self.magnet = None;
+        self.cloud_proxy = None;
+        let item = self
+            .movies
+            .iter()
+            .chain(self.series.iter())
+            .chain(self.search_results.iter())
+            .find(|item| item.id.eq_ignore_ascii_case(id))
+            .cloned();
+        match item {
+            Some(item) => {
+                self.share_keyword = if !item.title.trim().is_empty() {
+                    item.title.clone()
+                } else {
+                    item.original_title.clone()
+                };
+                self.share_results.clear();
+                self.share_loading = false;
+                self.share_error = None;
+                self.share_searched = false;
+                self.share_open_url = None;
+                self.share_files.clear();
+                self.share_files_loading = false;
+                self.share_files_error = None;
+                self.share_play_pending = false;
+                self.share_generation = self.share_generation.wrapping_add(1);
+                self.share_files_generation = self.share_files_generation.wrapping_add(1);
+                self.selected = Some(item);
+                self.page = Page::Detail;
+                self.notice = None;
+                self.load_sources(cx);
+            }
+            None => {
+                self.notice = Some("没有找到这个条目（片源/详情加载将在下一步接入）".to_string());
+            }
+        }
+        cx.notify();
+    }
+
+    fn load_sources(&mut self, cx: &mut Context<Self>) {
+        let Some(item) = self.selected.clone() else {
+            return;
+        };
+        let (season, episode) = if item.is_series() { (1, 1) } else { (0, 0) };
+        self.detail_season = season;
+        self.detail_episode = episode;
+        self.sources.clear();
+        self.sources_error = None;
+        self.sources_loading = true;
+        self.sources_generation = self.sources_generation.wrapping_add(1);
+        let generation = self.sources_generation;
+        let settings = self.store.state.settings.clone();
+        cx.notify();
+
+        let task = cx.background_spawn(async move {
+            let client = tmdb::http_client()?;
+            sources::search(&client, &item, season, episode, &settings)
+        });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                if generation != this.sources_generation {
+                    return;
+                }
+                this.sources_loading = false;
+                match result {
+                    Ok(candidates) => {
+                        this.sources = candidates;
+                        this.sources_error = None;
+                    }
+                    Err(error) => {
+                        this.sources.clear();
+                        this.sources_error = Some(format!("{error:#}"));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn go(&mut self, page: Page, cx: &mut Context<Self>) {
+        if page != Page::Player {
+            self.player = None;
+            self.magnet = None;
+            self.cloud_proxy = None;
+        }
+        self.page = page;
+        self.notice = None;
+        if page == Page::Cloud
+            && self.cloud_session.is_some()
+            && self.cloud_files.is_empty()
+            && !self.cloud_loading
+        {
+            self.load_cloud_folder(cx);
+        }
+        cx.notify();
+    }
+
+    fn load_cloud_folder(&mut self, cx: &mut Context<Self>) {
+        let Some(session) = self.cloud_session.clone() else {
+            self.cloud_files.clear();
+            cx.notify();
+            return;
+        };
+        let parent_id = self
+            .cloud_stack
+            .last()
+            .map(|(id, _)| id.clone())
+            .unwrap_or_else(|| "0".to_string());
+        self.cloud_loading = true;
+        self.cloud_error = None;
+        self.cloud_generation = self.cloud_generation.wrapping_add(1);
+        let generation = self.cloud_generation;
+        cx.notify();
+
+        let task = cx.background_spawn(async move {
+            cloud::list_quark_folder(&session.cookie, &parent_id)
+        });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                if generation != this.cloud_generation {
+                    return;
+                }
+                this.cloud_loading = false;
+                match result {
+                    Ok(files) => {
+                        this.cloud_files = files;
+                        this.cloud_error = None;
+                    }
+                    Err(error) => {
+                        this.cloud_files.clear();
+                        this.cloud_error = Some(format!("{error:#}"));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn open_cloud_folder(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(file) = self.cloud_files.get(index).cloned() else {
+            return;
+        };
+        if !file.is_folder {
+            return;
+        }
+        self.cloud_stack.push((file.fid, file.name));
+        self.cloud_files.clear();
+        self.load_cloud_folder(cx);
+    }
+
+    fn cloud_go_up(&mut self, cx: &mut Context<Self>) {
+        if self.cloud_stack.len() > 1 {
+            self.cloud_stack.pop();
+            self.cloud_files.clear();
+            self.load_cloud_folder(cx);
+        }
+    }
+
+    fn play_cloud_file(
+        &mut self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(file) = self.cloud_files.get(index).cloned() else {
+            return;
+        };
+        if file.is_folder {
+            self.open_cloud_folder(index, cx);
+            return;
+        }
+        let Some(session) = self.cloud_session.clone() else {
+            self.cloud_error = Some("请先登录夸克网盘（尚未检测到本机会话）。".to_string());
+            cx.notify();
+            return;
+        };
+        if player::find_mpv().is_none() {
+            self.cloud_error = Some("找不到 mpv.exe，无法播放网盘文件。".to_string());
+            cx.notify();
+            return;
+        }
+
+        self.cloud_error = None;
+        self.notice = Some(format!("正在获取夸克播放地址：{}", file.name));
+        cx.notify();
+        let file_id = file.fid.clone();
+        let file_name = file.name.clone();
+        let cookie_for_task = session.cookie.clone();
+        let cookie_for_player = session.cookie.clone();
+        let task = cx.background_spawn(async move {
+            cloud::quark_download_url(&cookie_for_task, &file_id)
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.notice = None;
+                match result {
+                    Ok(url) => match player::find_mpv() {
+                        Some(mpv) => {
+                            let headers: Vec<(String, String)> =
+                                cloud::quark_player_headers(&cookie_for_player)
+                                    .into_iter()
+                                    .map(|(name, value)| (name.to_string(), value))
+                                    .collect();
+                            match LocalCloudStream::start(url, headers) {
+                                Ok(proxy) => {
+                                    let local_url = proxy.url().to_string();
+                                    match PlayerHandle::new(
+                                        window,
+                                        &mpv,
+                                        &local_url,
+                                        &file_name,
+                                    ) {
+                                        Ok(handle) => {
+                                            this.cloud_proxy = Some(proxy);
+                                            this.player = Some(handle);
+                                            this.magnet = None;
+                                            this.player_title = file_name.clone();
+                                            this.player_error = None;
+                                            this.page = Page::Player;
+                                            this.spawn_player_ticker(cx);
+                                        }
+                                        Err(error) => {
+                                            this.cloud_error = Some(format!(
+                                                "启动 mpv 播放夸克文件失败：{error:#}"
+                                            ));
+                                        }
+                                    }
+                                }
+                                Err(error) => {
+                                    this.cloud_error = Some(format!(
+                                        "启动本地云盘 Range 代理失败：{error:#}"
+                                    ));
+                                }
+                            }
+                        }
+                        None => {
+                            this.cloud_error =
+                                Some("找不到 mpv.exe，无法播放网盘文件。".to_string());
+                        }
+                    },
+                    Err(error) => {
+                        this.cloud_error = Some(format!("获取夸克播放地址失败：{error:#}"));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn start_player(
+        &mut self,
+        window: &mut Window,
+        media: &str,
+        title: &str,
+        cx: &mut Context<Self>,
+    ) {
+        self.player = None;
+        self.magnet = None;
+        self.cloud_proxy = None;
+        self.player_error = None;
+        let Some(mpv) = player::find_mpv() else {
+            self.player_error = Some(
+                "找不到 mpv.exe。开发时可设 CLOUDTV_MPV 指向 mpv.exe，或把 mpv 放到 %LOCALAPPDATA%\\CloudTV\\mpv\\mpv.exe。"
+                    .to_string(),
+            );
+            self.page = Page::Player;
+            cx.notify();
+            return;
+        };
+
+        match PlayerHandle::new(window, &mpv, media, title) {
+            Ok(handle) => {
+                self.player = Some(handle);
+                self.player_title = title.to_string();
+                self.page = Page::Player;
+                self.spawn_player_ticker(cx);
+            }
+            Err(error) => {
+                self.player_error = Some(format!("{error:#}"));
+                self.page = Page::Player;
+            }
+        }
+        cx.notify();
+    }
+
+    fn spawn_player_ticker(&self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            loop {
+                let alive = this
+                    .update(cx, |this, cx| {
+                        if this.player.is_some() {
+                            cx.notify();
+                            true
+                        } else {
+                            false
+                        }
+                    })
+                    .unwrap_or(false);
+                if !alive {
+                    break;
+                }
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(250))
+                    .await;
+            }
+        })
+        .detach();
+    }
+
+    fn stop_player(&mut self, cx: &mut Context<Self>) {
+        self.player = None;
+        self.magnet = None;
+        self.cloud_proxy = None;
+        self.player_title.clear();
+        self.page = if self.selected.is_some() {
+            Page::Detail
+        } else {
+            Page::Home
+        };
+        cx.notify();
+    }
+
+    fn start_magnet_playback(
+        &mut self,
+        window: &mut Window,
+        source_index: usize,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(candidate) = self.sources.get(source_index).cloned() else {
+            return;
+        };
+        if candidate.magnet_uri.trim().is_empty() {
+            self.player_error = Some("这个候选没有可用的磁力链接。".to_string());
+            self.page = Page::Player;
+            cx.notify();
+            return;
+        }
+        if player::find_mpv().is_none() {
+            self.player_error = Some("找不到 mpv.exe，无法播放磁力候选。".to_string());
+            self.page = Page::Player;
+            cx.notify();
+            return;
+        }
+
+        self.player = None;
+        self.magnet = None;
+        self.cloud_proxy = None;
+        self.player_error = None;
+        self.player_title = candidate.file_name.clone();
+        let cache_root = self.store.root.join("torrent-cache");
+        match TorrentPlayback::start(
+            candidate.magnet_uri.clone(),
+            candidate.file_index,
+            cache_root,
+        ) {
+            Ok(playback) => {
+                self.magnet = Some(playback);
+                self.page = Page::Player;
+                self.spawn_magnet_ticker(window, cx);
+            }
+            Err(error) => {
+                self.player_error = Some(format!("启动磁力播放失败：{error:#}"));
+                self.page = Page::Player;
+            }
+        }
+        cx.notify();
+    }
+
+    fn spawn_magnet_ticker(&self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(300))
+                    .await;
+                let keep = this
+                    .update_in(cx, |this, window, cx| {
+                        let Some(magnet) = &this.magnet else {
+                            return false;
+                        };
+                        let status = magnet.status();
+                        if let Some(error) = status.error.clone() {
+                            this.player_error = Some(format!("磁力播放失败：{error}"));
+                            this.magnet = None;
+                            cx.notify();
+                            return this.player.is_some();
+                        }
+
+                        if this.player.is_none() {
+                            if let Some(url) = status.url.clone() {
+                                match player::find_mpv() {
+                                    Some(mpv) => {
+                                        match PlayerHandle::new(
+                                            window,
+                                            &mpv,
+                                            &url,
+                                            &this.player_title,
+                                        ) {
+                                            Ok(handle) => {
+                                                this.player = Some(handle);
+                                                this.spawn_player_ticker(cx);
+                                            }
+                                            Err(error) => {
+                                                this.player_error = Some(format!(
+                                                    "启动 mpv 播放磁力流失败：{error:#}"
+                                                ));
+                                                this.magnet = None;
+                                                cx.notify();
+                                                return false;
+                                            }
+                                        }
+                                    }
+                                    None => {
+                                        this.player_error =
+                                            Some("找不到 mpv.exe，无法播放磁力流。".to_string());
+                                        this.magnet = None;
+                                        cx.notify();
+                                        return false;
+                                    }
+                                }
+                            }
+                        }
+
+                        cx.notify();
+                        this.magnet.is_some() || this.player.is_some()
+                    })
+                    .unwrap_or(false);
+                if !keep {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let nav = |page: Page, label: &'static str, glyph: &'static str, cx: &mut Context<Self>| {
+            let active = self.page == page;
+            div()
+                .id(SharedString::from(format!("nav-{label}")))
+                .h(px(40.))
+                .w_full()
+                .px_3()
+                .rounded_md()
+                .flex()
+                .items_center()
+                .gap_3()
+                .cursor_pointer()
+                .bg(if active { rgb(ACCENT_BG) } else { rgb(SIDEBAR) })
+                .text_color(if active { rgb(TEXT) } else { rgb(MUTED) })
+                .hover(|style| style.bg(rgb(PANEL_HOVER)))
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.go(page, cx)))
+                .child(div().w(px(18.)).text_sm().child(glyph))
+                .child(div().text_sm().child(label))
+        };
+
+        div()
+            .w(px(212.))
+            .h_full()
+            .flex()
+            .flex_col()
+            .bg(rgb(SIDEBAR))
+            .border_r_1()
+            .border_color(rgb(0x16243a))
+            .px_4()
+            .pt_6()
+            .pb_4()
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(div().text_2xl().font_weight(FontWeight::BOLD).text_color(rgb(TEXT)).child("CloudTV Next"))
+                    .child(div().text_xs().text_color(rgb(FAINT)).child("WINDOWS · GPUI 新分支")),
+            )
+            .child(div().mt_8().flex().flex_col().gap_1().child(div().px_3().text_xs().text_color(rgb(FAINT)).child("浏览")))
+            .child(nav(Page::Home, "发现", "◈", cx))
+            .child(nav(Page::Search, "搜索", "⌕", cx))
+            .child(nav(Page::Cloud, "网盘", "☁", cx))
+            .child(div().mt_5().px_3().text_xs().text_color(rgb(FAINT)).child("我的片库"))
+            .child(nav(Page::Favorites, "收藏", "☆", cx))
+            .child(nav(Page::History, "历史", "↺", cx))
+            .child(div().flex_1())
+            .child(nav(Page::Settings, "设置", "⚙", cx))
+    }
+
+    fn render_home(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut body = div().flex().flex_col().gap_4().child(
+            div()
+                .flex()
+                .items_end()
+                .justify_between()
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(div().text_3xl().font_weight(FontWeight::BOLD).text_color(rgb(TEXT)).child("发现"))
+                        .child(div().text_sm().text_color(rgb(MUTED)).child("TMDB 实时片单 · 热门电影 / 热门剧集")),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(ACCENT))
+                        .px_3()
+                        .py_1()
+                        .rounded_full()
+                        .bg(rgb(ACCENT_BG))
+                        .child("网盘 / 直链优先 · 磁力兜底"),
+                ),
+        );
+
+        if self.loading {
+            body = body.child(div().text_sm().text_color(rgb(MUTED)).child("正在加载 TMDB 实时片单…"));
+        }
+        if let Some(error) = &self.error {
+            body = body.child(
+                div()
+                    .rounded_lg()
+                    .bg(rgb(0x32141c))
+                    .border_1()
+                    .border_color(rgb(0x6b2d3e))
+                    .p_3()
+                    .text_sm()
+                    .text_color(rgb(0xffc0cc))
+                    .child(format!("片单加载失败：{error}")),
+            );
+        }
+        if let Some(notice) = &self.notice {
+            body = body.child(div().text_sm().text_color(rgb(ACCENT)).child(notice.clone()));
+        }
+
+        body = body.child(self.render_cards("热门电影", &self.movies, cx));
+        body = body.child(self.render_cards("热门剧集", &self.series, cx));
+        body
+    }
+
+    fn render_cards(&self, heading: &'static str, items: &[MediaItem], cx: &mut Context<Self>) -> impl IntoElement {
+        let mut grid = div().flex().flex_wrap().gap_4();
+        for item in items.iter().take(18) {
+            let id = item.id.clone();
+            let accent = 0x1c3350u32.wrapping_add((item.title.len() as u32 * 13) % 0x001a2233);
+            grid = grid.child(
+                div()
+                    .id(SharedString::from(format!("card-{}", item.id)))
+                    .w(px(166.))
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_detail(&id, cx)))
+                    .child(
+                        div()
+                            .w_full()
+                            .h(px(224.))
+                            .rounded_lg()
+                            .bg(rgb(accent))
+                            .border_1()
+                            .border_color(rgb(0x1c2d48))
+                            .flex()
+                            .items_end()
+                            .p_3()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgb(ACCENT))
+                                    .bg(rgb(0x0a1525))
+                                    .rounded_md()
+                                    .px_2()
+                                    .py_1()
+                                    .child(item.kind_label()),
+                            ),
+                    )
+                    .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(rgb(TEXT)).child(item.title.clone()))
+                    .child(div().text_xs().text_color(rgb(MUTED)).child(item.card_meta())),
+            );
+        }
+        if items.is_empty() && !self.loading {
+            grid = grid.child(div().text_sm().text_color(rgb(MUTED)).child("暂无数据"));
+        }
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(div().text_xl().font_weight(FontWeight::SEMIBOLD).text_color(rgb(TEXT)).child(heading))
+            .child(grid)
+    }
+
+    fn render_detail(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(item) = &self.selected else {
+            return div().text_color(rgb(MUTED)).child("没有选中的条目").into_any_element();
+        };
+        let id = item.id.clone();
+        div()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .child(
+                div()
+                    .id("detail-back")
+                    .text_sm()
+                    .text_color(rgb(ACCENT))
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.go(Page::Home, cx)))
+                    .child("← 返回发现"),
+            )
+            .child(div().text_3xl().font_weight(FontWeight::BOLD).text_color(rgb(TEXT)).child(item.title.clone()))
+            .child(div().text_sm().text_color(rgb(MUTED)).child(item.meta_line()))
+            .child(div().text_sm().text_color(rgb(ACCENT)).child(format!("{} · {}", item.id, if item.is_series() { "剧集" } else { "电影" })))
+            .child(div().max_w(px(760.)).text_base().text_color(rgb(TEXT)).child(item.overview.clone()))
+            .child(
+                div()
+                    .rounded_lg()
+                    .bg(rgb(PANEL))
+                    .border_1()
+                    .border_color(rgb(0x1c2d48))
+                    .p_4()
+                    .text_sm()
+                    .text_color(rgb(MUTED))
+                    .child("播放优先顺序：夸克网盘自有文件 / 云分享（转存到 TVCloud 后）→ 直链；磁力只作兜底。"),
+            )
+            .child(self.render_cloud_shares(cx))
+            .child(self.render_sources(cx))
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .child(
+                        div()
+                            .id("detail-fav")
+                            .px_3()
+                            .py_2()
+                            .rounded_md()
+                            .bg(rgb(ACCENT_BG))
+                            .text_color(rgb(ACCENT))
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                let on = this.store.toggle_favorite(&id);
+                                this.notice = Some(if on { "已收藏".into() } else { "已取消收藏".into() });
+                                cx.notify();
+                            }))
+                            .child(if self.store.is_favorite(&item.id) { "★ 已收藏" } else { "☆ 收藏" }),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    fn start_cloud_proxy_playback(
+        &mut self,
+        window: &mut Window,
+        url: String,
+        file_name: String,
+        cookie: &str,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        let mpv = player::find_mpv().ok_or_else(|| "找不到 mpv.exe".to_string())?;
+        let headers: Vec<(String, String)> = cloud::quark_player_headers(cookie)
+            .into_iter()
+            .map(|(name, value)| (name.to_string(), value))
+            .collect();
+        let proxy = LocalCloudStream::start(url, headers)
+            .map_err(|error| format!("启动本地云盘 Range 代理失败：{error:#}"))?;
+        let local_url = proxy.url().to_string();
+        let handle = PlayerHandle::new(window, &mpv, &local_url, &file_name)
+            .map_err(|error| format!("启动 mpv 播放云盘文件失败：{error:#}"))?;
+        self.cloud_proxy = Some(proxy);
+        self.player = Some(handle);
+        self.magnet = None;
+        self.player_title = file_name;
+        self.player_error = None;
+        self.page = Page::Player;
+        self.spawn_player_ticker(cx);
+        Ok(())
+    }
+
+    fn play_share_file(
+        &mut self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(file) = self.share_files.get(index).cloned() else {
+            return;
+        };
+        let share = self
+            .share_results
+            .iter()
+            .find(|share| Some(share.url.as_str()) == self.share_open_url.as_deref())
+            .cloned();
+        let Some(share) = share else {
+            self.share_files_error = Some("没有选中的云分享。".to_string());
+            cx.notify();
+            return;
+        };
+        let Some(session) = self.cloud_session.clone() else {
+            self.share_files_error =
+                Some("转存和播放需要先登录夸克网盘（尚未检测到本机会话）。".to_string());
+            cx.notify();
+            return;
+        };
+        if player::find_mpv().is_none() {
+            self.share_files_error = Some("找不到 mpv.exe，无法播放云分享文件。".to_string());
+            cx.notify();
+            return;
+        }
+
+        self.share_files_error = None;
+        self.share_play_pending = true;
+        cx.notify();
+        let file_name = file.name.clone();
+        let cookie_for_task = session.cookie.clone();
+        let cookie_for_player = session.cookie.clone();
+        let task = cx.background_spawn(async move {
+            cloud::prepare_quark_share_playback(&cookie_for_task, &share, &file)
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.share_play_pending = false;
+                match result {
+                    Ok(url) => {
+                        if let Err(error) = this.start_cloud_proxy_playback(
+                            window,
+                            url,
+                            file_name.clone(),
+                            &cookie_for_player,
+                            cx,
+                        ) {
+                            this.share_files_error = Some(error);
+                        }
+                    }
+                    Err(error) => {
+                        this.share_files_error = Some(format!("转存/解析云分享文件失败：{error:#}"));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn render_cloud_shares(&self, cx: &mut Context<Self>) -> AnyElement {
+        let mut section = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(div().text_xl().font_weight(FontWeight::SEMIBOLD).text_color(rgb(TEXT)).child("云分享 · 夸克网盘（优先）"))
+            .child(div().text_xs().text_color(rgb(MUTED)).child("先找云分享：可匿名查看分享内视频文件；确认后转存到你的网盘再播放。磁力只作兜底。"));
+
+        section = section.child(
+            div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .child(
+                    div()
+                        .id("shares-search")
+                        .px_3()
+                        .py_1()
+                        .rounded_md()
+                        .bg(rgb(ACCENT_BG))
+                        .text_xs()
+                        .text_color(rgb(ACCENT))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .cursor_pointer()
+                        .hover(|style| style.bg(rgb(0x1c405a)))
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.load_shares(cx)))
+                        .child("搜索夸克云分享"),
+                )
+                .child(div().text_xs().text_color(rgb(MUTED)).child(format!("关键词：{}", self.share_keyword))),
+        );
+
+        if self.share_loading {
+            section = section.child(div().text_sm().text_color(rgb(MUTED)).child("正在搜索 PanSou 公开云分享…"));
+        }
+        if let Some(error) = &self.share_error {
+            section = section.child(
+                div()
+                    .rounded_lg()
+                    .bg(rgb(0x32141c))
+                    .border_1()
+                    .border_color(rgb(0x6b2d3e))
+                    .p_3()
+                    .text_sm()
+                    .text_color(rgb(0xffc0cc))
+                    .child(format!("云分享搜索失败：{error}")),
+            );
+        }
+        if self.share_searched
+            && !self.share_loading
+            && self.share_error.is_none()
+            && self.share_results.is_empty()
+        {
+            section = section.child(div().text_sm().text_color(rgb(MUTED)).child("没有找到夸克云分享。"));
+        }
+
+        let mut share_rows = div().flex().flex_col().gap_2();
+        for (index, share) in self.share_results.iter().enumerate() {
+            let password_label = if share.password.trim().is_empty() {
+                "无提取码".to_string()
+            } else {
+                format!("提取码 {}", share.password)
+            };
+            let raw_note = if share.note.is_empty() {
+                share.url.clone()
+            } else {
+                share.note.clone()
+            };
+            let note_display = if raw_note.chars().count() > 64 {
+                format!("{}…", raw_note.chars().take(64).collect::<String>())
+            } else {
+                raw_note
+            };
+            let selected = self
+                .share_open_url
+                .as_deref()
+                .map(|url| url == share.url)
+                .unwrap_or(false);
+            share_rows = share_rows.child(
+                div()
+                    .id(SharedString::from(format!("share-{index}")))
+                    .rounded_lg()
+                    .bg(rgb(PANEL))
+                    .border_1()
+                    .border_color(if selected { rgb(ACCENT) } else { rgb(0x1c2d48) })
+                    .p_3()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(div().text_sm().text_color(rgb(TEXT)).child(note_display))
+                            .child(div().text_xs().text_color(rgb(MUTED)).child(format!(
+                                "{password_label} · {} · {}",
+                                if share.source.is_empty() { "未知来源" } else { share.source.as_str() },
+                                share.url
+                            ))),
+                    )
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("share-open-{index}")))
+                            .px_3()
+                            .py_1()
+                            .rounded_md()
+                            .bg(if selected { rgb(ACCENT_BG) } else { rgb(PANEL_HOVER) })
+                            .text_xs()
+                            .text_color(rgb(TEXT))
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                this.open_share_files(index, cx)
+                            }))
+                            .child("查看文件"),
+                    ),
+            );
+        }
+        section = section.child(share_rows);
+
+        if self.share_files_loading {
+            section = section.child(div().text_sm().text_color(rgb(MUTED)).child("正在解析夸克分享里的视频文件…"));
+        }
+        if let Some(error) = &self.share_files_error {
+            section = section.child(
+                div()
+                    .rounded_lg()
+                    .bg(rgb(0x32141c))
+                    .border_1()
+                    .border_color(rgb(0x6b2d3e))
+                    .p_3()
+                    .text_sm()
+                    .text_color(rgb(0xffc0cc))
+                    .child(format!("云分享文件解析失败：{error}")),
+            );
+        }
+        if self.share_play_pending {
+            section = section.child(
+                div()
+                    .text_sm()
+                    .text_color(rgb(ACCENT))
+                    .child("正在转存到你的夸克网盘 TVCloud（同名同大小文件会复用），并获取播放地址…"),
+            );
+        }
+        if !self.share_files_loading
+            && self.share_files_error.is_none()
+            && self.share_open_url.is_some()
+            && self.share_files.is_empty()
+        {
+            section = section.child(div().text_sm().text_color(rgb(MUTED)).child("这个分享里没有找到大于 5 MB 的视频文件。"));
+        }
+
+        let mut file_rows = div().flex().flex_col().gap_2();
+        for (index, file) in self.share_files.iter().take(15).enumerate() {
+            let folder = if file.path.is_empty() {
+                "根目录".to_string()
+            } else {
+                file.path.clone()
+            };
+            file_rows = file_rows.child(
+                div()
+                    .id(SharedString::from(format!("share-file-{index}")))
+                    .rounded_lg()
+                    .bg(rgb(PANEL))
+                    .border_1()
+                    .border_color(rgb(0x1c2d48))
+                    .p_3()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(div().text_sm().text_color(rgb(TEXT)).child(file.name.clone()))
+                            .child(div().text_xs().text_color(rgb(MUTED)).child(format!(
+                                "{folder} · {} · 来自当前分享",
+                                file.size_text()
+                            ))),
+                    )
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("share-file-play-{index}")))
+                            .px_3()
+                            .py_1()
+                            .rounded_md()
+                            .bg(rgb(ACCENT_BG))
+                            .text_xs()
+                            .text_color(rgb(ACCENT))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .cursor_pointer()
+                            .hover(|style| style.bg(rgb(0x1c405a)))
+                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                this.play_share_file(index, window, cx)
+                            }))
+                            .child("转存并播放"),
+                    ),
+            );
+        }
+        if self.share_files.len() > 15 {
+            file_rows = file_rows.child(div().text_xs().text_color(rgb(FAINT)).child(format!(
+                "还有 {} 个文件（按大小排序只显示前 15 个）。",
+                self.share_files.len() - 15
+            )));
+        }
+        section.child(file_rows).into_any_element()
+    }
+
+    fn render_sources(&self, cx: &mut Context<Self>) -> AnyElement {
+        let heading = if let Some(item) = &self.selected {
+            if item.is_series() {
+                format!("片源 · S{:02}E{:02}", self.detail_season, self.detail_episode)
+            } else {
+                "片源".to_string()
+            }
+        } else {
+            "片源".to_string()
+        };
+
+        let mut column = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(div().text_xl().font_weight(FontWeight::SEMIBOLD).text_color(rgb(TEXT)).child(heading))
+            .child(div().text_xs().text_color(rgb(MUTED)).child("网盘 / 直链优先 · 磁力兜底（librqbit 后台下载，边等边播）"));
+
+        if !self.sources_loading {
+            column = column.child(
+                div()
+                    .id("sources-retry")
+                    .text_xs()
+                    .text_color(rgb(ACCENT))
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.load_sources(cx)))
+                    .child("重新查询片源"),
+            );
+        }
+
+        if self.sources_loading {
+            column = column.child(div().text_sm().text_color(rgb(MUTED)).child("正在查询 Torrentio 与 Knaben…"));
+        }
+        if let Some(error) = &self.sources_error {
+            column = column.child(
+                div()
+                    .rounded_lg()
+                    .bg(rgb(0x32141c))
+                    .border_1()
+                    .border_color(rgb(0x6b2d3e))
+                    .p_3()
+                    .text_sm()
+                    .text_color(rgb(0xffc0cc))
+                    .child(format!("片源搜索失败：{error}")),
+            );
+        }
+        if !self.sources_loading && self.sources_error.is_none() && self.sources.is_empty() {
+            column = column.child(div().text_sm().text_color(rgb(MUTED)).child("没有找到可用的磁力候选。"));
+        }
+
+        let mut rows = div().flex().flex_col().gap_2();
+        for (index, candidate) in self.sources.iter().enumerate() {
+            rows = rows.child(
+                div()
+                    .id(SharedString::from(format!("source-{index}")))
+                    .rounded_lg()
+                    .bg(rgb(PANEL))
+                    .border_1()
+                    .border_color(rgb(0x1c2d48))
+                    .p_3()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_3()
+                            .child(div().text_sm().text_color(rgb(TEXT)).child(candidate.file_name.clone()))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_3()
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(rgb(ACCENT))
+                                            .child(format!("{} · {}", candidate.metric_text(), candidate.size_text)),
+                                    )
+                                    .child(
+                                        div()
+                                            .id(SharedString::from(format!("source-play-{index}")))
+                                            .px_3()
+                                            .py_1()
+                                            .rounded_md()
+                                            .bg(rgb(ACCENT_BG))
+                                            .text_xs()
+                                            .text_color(rgb(ACCENT))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .cursor_pointer()
+                                            .hover(|style| style.bg(rgb(0x1c405a)))
+                                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                                this.start_magnet_playback(window, index, cx)
+                                            }))
+                                            .child("磁力播放"),
+                                    ),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .text_xs()
+                            .text_color(rgb(MUTED))
+                            .child(candidate.detail_line())
+                            .child(format!("· {}", candidate.origin)),
+                    ),
+            );
+        }
+        column.child(rows).into_any_element()
+    }
+
+    fn render_cloud(&self, cx: &mut Context<Self>) -> AnyElement {
+        let mut column = div()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .child(div().text_3xl().font_weight(FontWeight::BOLD).text_color(rgb(TEXT)).child("网盘"))
+            .child(div().text_sm().text_color(rgb(MUTED)).child(
+                "夸克网盘 · 读取本机 cloud-session.json 的 DPAPI 会话；临时播放地址 + Cookie/Referer 交给 mpv",
+            ));
+
+        if let Some(notice) = &self.notice {
+            column = column.child(
+                div()
+                    .rounded_lg()
+                    .bg(rgb(PANEL))
+                    .p_3()
+                    .text_sm()
+                    .text_color(rgb(ACCENT))
+                    .child(notice.clone()),
+            );
+        }
+
+        let Some(_session) = &self.cloud_session else {
+            column = column.child(
+                div()
+                    .rounded_lg()
+                    .bg(rgb(PANEL))
+                    .border_1()
+                    .border_color(rgb(0x1c2d48))
+                    .p_4()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(div().text_sm().text_color(rgb(TEXT)).child("未检测到夸克网盘会话"))
+                    .child(div().text_sm().text_color(rgb(MUTED)).child(
+                        "可以在已登录的旧版客户端保存会话后再打开这里；Rust 版自己的网盘登录窗口将在后续阶段接入。",
+                    ))
+                    .child(div().text_xs().text_color(rgb(FAINT)).child(format!(
+                        "会话文件位置：{}",
+                        self.store.root.join("cloud-session.json").display()
+                    ))),
+            );
+            return column.into_any_element();
+        };
+
+        let path = self
+            .cloud_stack
+            .iter()
+            .map(|(_, name)| name.as_str())
+            .collect::<Vec<_>>()
+            .join(" / ");
+        let mut toolbar = div()
+            .flex()
+            .items_center()
+            .gap_3()
+            .child(div().text_sm().text_color(rgb(TEXT)).child(path));
+        if self.cloud_stack.len() > 1 {
+            toolbar = toolbar.child(
+                div()
+                    .id("cloud-up")
+                    .px_3()
+                    .py_1()
+                    .rounded_md()
+                    .bg(rgb(PANEL))
+                    .text_xs()
+                    .text_color(rgb(TEXT))
+                    .cursor_pointer()
+                    .hover(|style| style.bg(rgb(PANEL_HOVER)))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.cloud_go_up(cx)))
+                    .child("返回上一级"),
+            );
+        }
+        toolbar = toolbar.child(
+            div()
+                .id("cloud-refresh")
+                .px_3()
+                .py_1()
+                .rounded_md()
+                .bg(rgb(ACCENT_BG))
+                .text_xs()
+                .text_color(rgb(ACCENT))
+                .cursor_pointer()
+                .hover(|style| style.bg(rgb(0x1c405a)))
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.load_cloud_folder(cx)))
+                .child("刷新"),
+        );
+        column = column.child(toolbar);
+
+        if self.cloud_loading {
+            column = column.child(
+                div()
+                    .text_sm()
+                    .text_color(rgb(MUTED))
+                    .child("正在读取夸克网盘文件列表…"),
+            );
+        }
+        if let Some(error) = &self.cloud_error {
+            column = column.child(
+                div()
+                    .rounded_lg()
+                    .bg(rgb(0x32141c))
+                    .border_1()
+                    .border_color(rgb(0x6b2d3e))
+                    .p_3()
+                    .text_sm()
+                    .text_color(rgb(0xffc0cc))
+                    .child(format!("网盘操作失败：{error}")),
+            );
+        }
+        if !self.cloud_loading && self.cloud_error.is_none() && self.cloud_files.is_empty() {
+            column = column.child(div().text_sm().text_color(rgb(MUTED)).child("这个文件夹是空的。"));
+        }
+
+        let mut rows = div().flex().flex_col().gap_2();
+        for (index, file) in self.cloud_files.iter().enumerate() {
+            let mut row = div()
+                .id(SharedString::from(format!("cloud-row-{index}")))
+                .rounded_lg()
+                .bg(rgb(PANEL))
+                .border_1()
+                .border_color(rgb(0x1c2d48))
+                .p_3()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_3()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_3()
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(if file.is_folder { rgb(ACCENT) } else { rgb(MUTED) })
+                                .child(if file.is_folder { "目录" } else { "文件" }),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_1()
+                                .child(div().text_sm().text_color(rgb(TEXT)).child(file.name.clone()))
+                                .child(div().text_xs().text_color(rgb(MUTED)).child(file.size_text())),
+                        ),
+                );
+
+            if file.is_folder {
+                row = row.child(
+                    div()
+                        .id(SharedString::from(format!("cloud-open-{index}")))
+                        .px_3()
+                        .py_1()
+                        .rounded_md()
+                        .bg(rgb(PANEL_HOVER))
+                        .text_xs()
+                        .text_color(rgb(TEXT))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            this.open_cloud_folder(index, cx)
+                        }))
+                        .child("打开"),
+                );
+            } else if file.is_video() {
+                row = row.child(
+                    div()
+                        .id(SharedString::from(format!("cloud-play-{index}")))
+                        .px_3()
+                        .py_1()
+                        .rounded_md()
+                        .bg(rgb(ACCENT))
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(0x06111e))
+                        .cursor_pointer()
+                        .hover(|style| style.bg(rgb(0xa8deff)))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            this.play_cloud_file(index, window, cx)
+                        }))
+                        .child("播放"),
+                );
+            } else {
+                row = row.child(div().text_xs().text_color(rgb(FAINT)).child("非视频文件"));
+            }
+            rows = rows.child(row);
+        }
+        column = column.child(rows).child(div().text_xs().text_color(rgb(FAINT)).child(
+            "目前接入：夸克网盘自有文件直链播放；云分享搜索、查看文件、转存到 TVCloud 并播放可在影片详情页使用。百度网盘与 Rust 自带登录窗口仍待接入。",
+        ));
+        column.into_any_element()
+    }
+
+    fn render_favorites(&self) -> impl IntoElement {
+        let mut list = div().flex().flex_col().gap_2();
+        if self.store.state.favorites.is_empty() {
+            list = list.child(div().text_sm().text_color(rgb(MUTED)).child("还没有收藏。"));
+        }
+        for id in &self.store.state.favorites {
+            list = list.child(div().rounded_md().bg(rgb(PANEL)).px_3().py_2().text_sm().text_color(rgb(TEXT)).child(id.clone()));
+        }
+        div()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .child(div().text_3xl().font_weight(FontWeight::BOLD).text_color(rgb(TEXT)).child("收藏"))
+            .child(list)
+    }
+
+    fn render_history(&self) -> impl IntoElement {
+        let mut list = div().flex().flex_col().gap_2();
+        if self.store.state.history.is_empty() {
+            list = list.child(div().text_sm().text_color(rgb(MUTED)).child("还没有播放记录。"));
+        }
+        for record in &self.store.state.history {
+            let title = format!(
+                "{}  ·  S{:02}E{:02}  ·  {:.0}s / {:.0}s  ·  {}",
+                record.media_id, record.season, record.episode, record.position_seconds,
+                record.duration_seconds, record.provider_name
+            );
+            list = list.child(div().rounded_md().bg(rgb(PANEL)).px_3().py_2().text_sm().text_color(rgb(TEXT)).child(title));
+        }
+        div()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .child(div().text_3xl().font_weight(FontWeight::BOLD).text_color(rgb(TEXT)).child("历史"))
+            .child(list)
+    }
+
+    fn render_settings(&self) -> impl IntoElement {
+        let s = &self.store.state.settings;
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(div().text_3xl().font_weight(FontWeight::BOLD).text_color(rgb(TEXT)).child("设置"))
+            .child(div().text_sm().text_color(rgb(MUTED)).child("CloudTV Next for Windows · Rust + GPUI 重写"))
+            .child(div().text_sm().text_color(rgb(MUTED)).child(format!("数据目录：{}", self.store.root.display())))
+            .child(
+                div()
+                    .rounded_lg()
+                    .bg(rgb(PANEL))
+                    .p_4()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .text_sm()
+                    .text_color(rgb(TEXT))
+                    .child(format!("硬件解码：{}", if s.hardware_decoding { "开" } else { "关" }))
+                    .child(format!("自动播放：{}", if s.auto_play { "开" } else { "关" }))
+                    .child(format!("磁力优先来源：Torrentio {} / Knaben {}", s.enable_torrentio, s.enable_knaben))
+                    .child(format!("片源优先：{}", if s.prefer_cloud_sources { "网盘优先" } else { "磁力优先（旧的；新策略为网盘/直链优先）" }))
+                    .child(format!("播放速度：{:.2}× · 音量：{:.0}%", s.playback_speed, s.playback_volume)),
+            )
+            .child(div().text_xs().text_color(rgb(FAINT)).child("设置编辑、网盘登录与片源接入将在后续阶段补齐。"))
+    }
+}
+
+impl CloudTv {
+    fn render_player(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(player) = self.player.clone() else {
+            let mut column = div()
+                .flex()
+                .flex_col()
+                .gap_3()
+                .child(div().text_3xl().font_weight(FontWeight::BOLD).text_color(rgb(TEXT)).child("播放"));
+            if let Some(magnet) = &self.magnet {
+                let torrent = magnet.status();
+                column = column.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .rounded_lg()
+                        .bg(rgb(PANEL))
+                        .border_1()
+                        .border_color(rgb(0x1c2d48))
+                        .p_4()
+                        .child(div().text_sm().text_color(rgb(TEXT)).child(torrent.stage.clone()))
+                        .child(div().text_xs().text_color(rgb(ACCENT)).child(format!(
+                            "后台下载 {:.1}% · {:.0} / {:.0} MB",
+                            torrent.progress_percent(),
+                            torrent.progress_bytes as f64 / 1_048_576.0,
+                            torrent.total_bytes as f64 / 1_048_576.0
+                        )))
+                        .child(div().text_xs().text_color(rgb(MUTED)).child(
+                            "磁力只是兜底：选中的文件会在后台下载，同时由本地 librqbit 媒体服务提供给 mpv；拿到元数据后会自动开始播放。",
+                        )),
+                );
+            } else {
+                column = column.child(
+                    div()
+                        .rounded_lg()
+                        .bg(rgb(PANEL))
+                        .p_4()
+                        .text_sm()
+                        .text_color(rgb(MUTED))
+                        .child("当前没有可播放的媒体。"),
+                );
+            }
+            if let Some(error) = &self.player_error {
+                column = column.child(
+                    div()
+                        .rounded_lg()
+                        .bg(rgb(0x32141c))
+                        .border_1()
+                        .border_color(rgb(0x6b2d3e))
+                        .p_3()
+                        .text_sm()
+                        .text_color(rgb(0xffc0cc))
+                        .child(format!("播放器没有启动：{error}")),
+                );
+            }
+            column = column.child(
+                div()
+                    .id("player-back")
+                    .text_sm()
+                    .text_color(rgb(ACCENT))
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.page = if this.selected.is_some() { Page::Detail } else { Page::Home };
+                        cx.notify();
+                    }))
+                    .child("← 返回"),
+            );
+            return column.into_any_element();
+        };
+
+        let status = player.status();
+        let video = player.clone();
+        let time_text = format!(
+            "{} / {}",
+            format_clock(status.position),
+            format_clock(status.duration)
+        );
+        let toggle_label = if status.paused { "▶ 播放" } else { "⏸ 暂停" };
+        let pause_status = if status.ended {
+            "播放结束".to_string()
+        } else if status.paused {
+            "已暂停".to_string()
+        } else {
+            "正在播放".to_string()
+        };
+
+        let mut root = div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .flex_1()
+            .min_h(px(0.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .child(div().text_xl().font_weight(FontWeight::SEMIBOLD).text_color(rgb(TEXT)).child(self.player_title.clone()))
+                    .child(
+                        div()
+                            .id("player-exit")
+                            .px_3()
+                            .py_1()
+                            .rounded_md()
+                            .bg(rgb(PANEL))
+                            .text_xs()
+                            .text_color(rgb(MUTED))
+                            .cursor_pointer()
+                            .hover(|style| style.bg(rgb(PANEL_HOVER)))
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.stop_player(cx)))
+                            .child("退出播放"),
+                    ),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .w_full()
+                    .min_h(px(260.))
+                    .rounded_lg()
+                    .overflow_hidden()
+                    .bg(rgb(0x000000))
+                    .child(
+                        canvas(
+                            move |bounds, window, _| {
+                                video.place(bounds, window);
+                            },
+                            |_, _, _, _| {},
+                        )
+                        .size_full(),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .id("player-pause")
+                            .px_4()
+                            .py_2()
+                            .rounded_md()
+                            .bg(rgb(ACCENT))
+                            .text_color(rgb(0x06111e))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_sm()
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                if let Some(player) = &this.player {
+                                    player.toggle_pause();
+                                }
+                                cx.notify();
+                            }))
+                            .child(toggle_label),
+                    )
+                    .child(
+                        div()
+                            .id("player-back-10")
+                            .px_3()
+                            .py_2()
+                            .rounded_md()
+                            .bg(rgb(PANEL))
+                            .text_sm()
+                            .text_color(rgb(TEXT))
+                            .cursor_pointer()
+                            .hover(|style| style.bg(rgb(PANEL_HOVER)))
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                if let Some(player) = &this.player {
+                                    player.seek_relative(-10.0);
+                                }
+                                cx.notify();
+                            }))
+                            .child("−10 秒"),
+                    )
+                    .child(
+                        div()
+                            .id("player-forward-10")
+                            .px_3()
+                            .py_2()
+                            .rounded_md()
+                            .bg(rgb(PANEL))
+                            .text_sm()
+                            .text_color(rgb(TEXT))
+                            .cursor_pointer()
+                            .hover(|style| style.bg(rgb(PANEL_HOVER)))
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                if let Some(player) = &this.player {
+                                    player.seek_relative(10.0);
+                                }
+                                cx.notify();
+                            }))
+                            .child("+10 秒"),
+                    )
+                    .child(
+                        div()
+                            .id("player-fullscreen")
+                            .px_3()
+                            .py_2()
+                            .rounded_md()
+                            .bg(rgb(PANEL))
+                            .text_sm()
+                            .text_color(rgb(TEXT))
+                            .cursor_pointer()
+                            .hover(|style| style.bg(rgb(PANEL_HOVER)))
+                            .on_click(cx.listener(|_, _: &ClickEvent, window, _| {
+                                window.toggle_fullscreen();
+                            }))
+                            .child("全屏"),
+                    )
+                    .child(div().text_sm().text_color(rgb(TEXT)).child(time_text))
+                    .child(div().text_xs().text_color(rgb(MUTED)).child(pause_status)),
+            );
+
+        if let Some(error) = &status.error {
+            root = root.child(
+                div()
+                    .rounded_lg()
+                    .bg(rgb(0x32141c))
+                    .border_1()
+                    .border_color(rgb(0x6b2d3e))
+                    .p_3()
+                    .text_sm()
+                    .text_color(rgb(0xffc0cc))
+                    .child(format!("播放出错：{error}")),
+            );
+        }
+        if let Some(magnet) = &self.magnet {
+            let torrent = magnet.status();
+            root = root.child(div().text_xs().text_color(rgb(MUTED)).child(format!(
+                "磁力兜底 · {:.1}% · {}",
+                torrent.progress_percent(),
+                torrent.stage
+            )));
+        }
+        root.into_any_element()
+    }
+}
+
+fn format_clock(seconds: f64) -> String {
+    if !seconds.is_finite() || seconds <= 0.0 {
+        return "0:00".to_string();
+    }
+    let total = seconds as u64;
+    let hours = total / 3600;
+    let minutes = (total % 3600) / 60;
+    let seconds = total % 60;
+    if hours > 0 {
+        format!("{hours}:{minutes:02}:{seconds:02}")
+    } else {
+        format!("{minutes}:{seconds:02}")
+    }
+}
+
+impl Render for CloudTv {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = match self.page {
+            Page::Home => self.render_home(cx).into_any_element(),
+            Page::Search => self.render_search(cx),
+            Page::Cloud => self.render_cloud(cx),
+            Page::Favorites => self.render_favorites().into_any_element(),
+            Page::History => self.render_history().into_any_element(),
+            Page::Settings => self.render_settings().into_any_element(),
+            Page::Detail => self.render_detail(cx),
+            Page::Player => self.render_player(cx),
+        };
+
+        div()
+            .flex()
+            .size_full()
+            .bg(rgb(BG))
+            .text_color(rgb(TEXT))
+            .child(self.render_sidebar(cx))
+            .child(
+                div()
+                    .flex_1()
+                    .h_full()
+                    .min_w(px(0.))
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .h(px(38.))
+                            .flex()
+                            .items_center()
+                            .px_6()
+                            .text_xs()
+                            .text_color(rgb(FAINT))
+                            .child("CLOUDTV NEXT  /  WINDOWS  /  GPUI"),
+                    )
+                    .child({
+                        let area = div().flex_1().min_w(px(0.)).min_h(px(0.)).px_8().pb_8();
+                        if self.page == Page::Player {
+                            area.flex().flex_col().child(content).into_any_element()
+                        } else {
+                            area.id("content-scroll").overflow_y_scroll().child(content).into_any_element()
+                        }
+                    }),
+            )
+    }
+}
+
+fn main() {
+    let play_arg = {
+        let args: Vec<String> = std::env::args().collect();
+        args.windows(2)
+            .find(|pair| pair[0] == "--play")
+            .map(|pair| pair[1].clone())
+    };
+    application().run(move |cx: &mut App| {
+        text_input::bind_keys(cx);
+        let bounds = Bounds::centered(None, size(px(1080.0), px(700.0)), cx);
+        let opened = cx.open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                titlebar: Some(gpui::TitlebarOptions {
+                    title: Some("CloudTV Next".into()),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+            |_, cx| cx.new(CloudTv::new),
+        );
+        if let Some(media) = play_arg {
+            cx.spawn(async move |cx| {
+                let window = opened.await?;
+                window.update(cx, |view, window, cx| {
+                    let title = std::path::Path::new(&media)
+                        .file_name()
+                        .map(|name| name.to_string_lossy().to_string())
+                        .unwrap_or_else(|| "本地视频".to_string());
+                    view.start_player(window, &media, &title, cx);
+                })?;
+                anyhow::Ok(())
+            })
+            .detach_and_log_err(cx);
+        } else {
+            opened.detach_and_log_err(cx);
+        }
+        cx.activate(true);
+    });
+}
