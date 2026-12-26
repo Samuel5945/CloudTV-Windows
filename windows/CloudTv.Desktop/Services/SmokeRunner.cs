@@ -30,9 +30,21 @@ public static class SmokeRunner
         try
         {
             await Task.Delay(1100);
-            await ShotAsync(window, outputDirectory, "01-home.png", screenshots);
+            var home = window.RootFrameControl.Content as HomePage;
+            if (home is not null)
+            {
+                await WaitUntilAsync(
+                    () => home.DiscoverMovieCountForSmoke > 0 && home.DiscoverSeriesCountForSmoke > 0,
+                    25000, "发现页的 TMDB 实时片单");
+                checks.Add(new Check(
+                    "发现页加载 TMDB 实时片单",
+                    home.DiscoverMovieCountForSmoke > 0 && home.DiscoverSeriesCountForSmoke > 0 &&
+                    home.DiscoverMoviesForSmoke.All(item => item.IsOnline),
+                    $"movies={home.DiscoverMovieCountForSmoke}, series={home.DiscoverSeriesCountForSmoke}"));
+            }
 
-            if (window.RootFrameControl.Content is HomePage home)
+            await ShotAsync(window, outputDirectory, "01-home.png", screenshots);
+            if (home is not null)
             {
                 home.ScrollForSmoke(540);
                 await Task.Delay(650);
@@ -51,19 +63,19 @@ public static class SmokeRunner
             await Task.Delay(500);
             var search = window.RootFrameControl.Content as SearchPage
                          ?? throw new InvalidOperationException("SearchPage was not the frame content.");
+            await WaitUntilAsync(() => !search.IsOnlineLoadingForSmoke, 25000, "TMDB 实时片库");
+            checks.Add(new Check(
+                "搜索页空查询加载 TMDB 实时片库",
+                search.OnlineResultCountForSmoke > 0 && search.OnlineItemsForSmoke.All(item => item.IsOnline),
+                $"items={search.OnlineResultCountForSmoke}"));
 
             search.SetQueryForSmoke("沙丘");
             await Task.Delay(450);
-            var localDune = App.Catalog.Search("沙丘");
-            checks.Add(new Check(
-                "本地搜索「沙丘」命中唯一作品",
-                localDune.Count == 1 && localDune[0].Id == "dune-part-two",
-                string.Join(",", localDune.Select(item => item.Id))));
-
             await WaitUntilAsync(() => !search.IsOnlineLoadingForSmoke, 15000, "在线搜索「沙丘」");
             checks.Add(new Check(
-                "TMDB 中文在线搜索「沙丘」有结果",
-                search.OnlineResultCountForSmoke > 0,
+                "搜索「沙丘」结果来自 TMDB 在线片库",
+                search.OnlineResultCountForSmoke > 0 &&
+                search.OnlineItemsForSmoke.All(item => item.IsOnline),
                 $"online={search.OnlineResultCountForSmoke}"));
             await Task.Delay(1400); // let the remote poster images finish loading
             await ShotAsync(window, outputDirectory, "05-search-dune.png", screenshots);
@@ -80,16 +92,18 @@ public static class SmokeRunner
             await Task.Delay(1400); // remote posters
             await ShotAsync(window, outputDirectory, "06-search-online.png", screenshots);
 
-            window.Navigate("search", new SearchRequest("科幻", "movie"));
+            window.Navigate("search", new SearchRequest(Kind: "movie", Genre: "科幻"));
             await Task.Delay(450);
             var filterSearch = window.RootFrameControl.Content as SearchPage
                                ?? throw new InvalidOperationException("SearchPage was not the frame content.");
             await WaitUntilAsync(() => !filterSearch.IsOnlineLoadingForSmoke, 15000, "在线搜索「科幻」");
-            var sciFi = App.Catalog.Search("科幻", "movie");
             checks.Add(new Check(
-                "本地电影 + 科幻筛选",
-                sciFi.Count == 7 && sciFi.All(item => item.Kind == "movie" && item.Genres.Contains("科幻")),
-                $"{sciFi.Count} results"));
+                "TMDB 电影 + 科幻题材筛选",
+                filterSearch.OnlineResultCountForSmoke > 0 &&
+                filterSearch.OnlineItemsForSmoke.All(item =>
+                    item.Kind == "movie" &&
+                    item.Genres.Any(genre => genre is "科幻" or "Sci-Fi & Fantasy")),
+                $"count={filterSearch.OnlineResultCountForSmoke}, items=[{string.Join(",", filterSearch.OnlineItemsForSmoke.Take(3).Select(item => item.Title))}]"));
             await ShotAsync(window, outputDirectory, "07-search-filter.png", screenshots);
 
             filterSearch.SetQueryForSmoke("不存在的片名xyz");
@@ -97,8 +111,8 @@ public static class SmokeRunner
             await WaitUntilAsync(() => !filterSearch.IsOnlineLoadingForSmoke, 15000, "在线搜索空结果");
             await Task.Delay(250);
             checks.Add(new Check(
-                "搜索空结果状态（本地与在线均为空）",
-                filterSearch.OnlineResultCountForSmoke == 0 && App.Catalog.Search("不存在的片名xyz").Count == 0,
+                "搜索空结果显示空状态",
+                filterSearch.OnlineResultCountForSmoke == 0,
                 $"online={filterSearch.OnlineResultCountForSmoke}"));
             await ShotAsync(window, outputDirectory, "08-search-empty.png", screenshots);
 

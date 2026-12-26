@@ -87,8 +87,14 @@ public sealed class OnlineCatalog
     }
 
     public async Task<IReadOnlyList<MediaItem>> GetTopAsync(string kind, CancellationToken token = default)
+        => await GetCatalogPageAsync(kind, "tmdb.top", null, token);
+
+    /// <summary>Generic Stremio catalog page from the TMDB addon (tmdb.top / tmdb.year / tmdb.trending / tmdb.latest).</summary>
+    public async Task<IReadOnlyList<MediaItem>> GetCatalogPageAsync(
+        string kind, string catalogId, string? extra, CancellationToken token = default)
     {
-        var url = $"{TmdbBase}/catalog/{kind}/tmdb.top.json";
+        var extraPart = string.IsNullOrWhiteSpace(extra) ? string.Empty : "/" + extra;
+        var url = $"{TmdbBase}/catalog/{kind}/{catalogId}{extraPart}.json";
         var text = await GetStringAsync(url, token);
         using var document = JsonDocument.Parse(text);
         if (!document.RootElement.TryGetProperty("metas", out var metas) || metas.ValueKind != JsonValueKind.Array)

@@ -26,6 +26,7 @@ public sealed partial class DetailPage : Page
     private CancellationTokenSource? _cloudFilesCts;
     private int _cloudFilesGeneration;
     private CancellationTokenSource? _uzAioCts;
+    private bool _loadingSourceOrder;
 
     public DetailPage()
     {
@@ -64,6 +65,17 @@ public sealed partial class DetailPage : Page
         SetupSelectors(_item);
         UpdateCloudShareIdleState();
         SortCombo.SelectedIndex = 0;
+        _loadingSourceOrder = true;
+        try
+        {
+            SourceOrderCombo.SelectedIndex = App.Store.State.Settings.PreferCloudSources ? 1 : 0;
+        }
+        finally
+        {
+            _loadingSourceOrder = false;
+        }
+
+        ApplySourceOrder();
         await LoadSourcesAsync();
     }
 
@@ -292,6 +304,58 @@ public sealed partial class DetailPage : Page
         UpdateSourceArea();
     }
 
+    private void SourceOrderCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loadingSourceOrder)
+        {
+            return;
+        }
+
+        App.Store.State.Settings.PreferCloudSources = SourceOrderCombo.SelectedIndex == 1;
+        App.Store.Save();
+        ApplySourceOrder();
+    }
+
+    private void ApplySourceOrder()
+    {
+        if (SourceSection.Children.Count != 15)
+        {
+            return;
+        }
+
+        var children = SourceSection.Children.ToList();
+        var sourceGroup = children.Take(7).ToList();
+        var divider = children[7];
+        var cloudGroup = children.Skip(8).ToList();
+        SourceSection.Children.Clear();
+        if (App.Store.State.Settings.PreferCloudSources)
+        {
+            foreach (var child in cloudGroup)
+            {
+                SourceSection.Children.Add(child);
+            }
+
+            SourceSection.Children.Add(divider);
+            foreach (var child in sourceGroup)
+            {
+                SourceSection.Children.Add(child);
+            }
+        }
+        else
+        {
+            foreach (var child in sourceGroup)
+            {
+                SourceSection.Children.Add(child);
+            }
+
+            SourceSection.Children.Add(divider);
+            foreach (var child in cloudGroup)
+            {
+                SourceSection.Children.Add(child);
+            }
+        }
+    }
+
     private void Favorite_Click(object sender, RoutedEventArgs e)
     {
         if (_item is not null)
@@ -433,20 +497,49 @@ public sealed partial class DetailPage : Page
         CloudShareFilesLoading.Visibility = Visibility.Collapsed;
         CloudShareFilesPanel.Visibility = Visibility.Collapsed;
         CloudShareFilesRepeater.ItemsSource = null;
-        CloudShareStatusText.Text = "正在搜索网盘分享，首次可能需要十余秒…";
+        CloudShareStatusText.Text = "正在搜索网盘分享并聚合 uzVideo 源，首次可能需要十余秒…";
 
         try
         {
-            var shares = await PanSouShareService.SearchAsync(_item, settings, App.StorageRoot, cts.Token);
+            var shares = (await PanSouShareService.SearchAsync(_item, settings, App.StorageRoot, cts.Token)).ToList();
             if (generation != _cloudShareGeneration)
             {
                 return;
             }
 
+            CloudShareStatusText.Text = $"PanSou 返回 {shares.Count} 条，正在聚合 uzVideo 源（欧歌）…";
+            IReadOnlyList<CloudShare> uzShares = [];
+            try
+            {
+                uzShares = await UzAioSearchService.SearchAsync(_item.Title, cts.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                App.Log("UzAio aggregate failed: " + ex.Message);
+            }
+
+            if (generation != _cloudShareGeneration)
+            {
+                return;
+            }
+
+            var seen = new HashSet<string>(shares.Select(share => share.Url), StringComparer.OrdinalIgnoreCase);
+            foreach (var share in uzShares)
+            {
+                if (seen.Add(share.Url))
+                {
+                    shares.Add(share);
+                }
+            }
+
             CloudShareRepeater.ItemsSource = shares;
             CloudShareMessage.Text = shares.Count == 0
                 ? "没有找到已开启网盘中的公开分享链接。可以稍后重试，或在设置中开启更多网盘。"
-                : $"找到 {shares.Count} 条分享链接（仅链接，不含账号转存 / 内置播放）。";
+                : $"聚合找到 {shares.Count} 条分享（PanSou + uzVideo 欧歌）；点「播放」会自动转存并播放。";
             CloudShareMessage.Visibility = Visibility.Visible;
         }
         catch (OperationCanceledException)
@@ -500,56 +593,47 @@ public sealed partial class DetailPage : Page
         if (sender is FrameworkElement { Tag: CloudShare share })
         {
             await LoadCloudFilesAsync(share);
+            var files = (CloudShareFilesRepeater.ItemsSource as IEnumerable<CloudShareFile>)?.ToList() ?? [];
+            if (files.Count == 0)
+            {
+                return;
+            }
+
+            var chosen = PickCloudShareFileForPlay(files);
+            if (chosen is null)
+            {
+                return;
+            }
+
+            CloudShareFilesSubHeader.Text += $" · 已自动选择：{ShortTitle(chosen.Name, 36)}";
+            await PlayCloudShareFileAsync(chosen);
         }
     }
 
-    private async void SearchUzAio_Click(object sender, RoutedEventArgs e)
+    private CloudShareFile? PickCloudShareFileForPlay(IReadOnlyList<CloudShareFile> files)
     {
-        if (_item is null)
+        if (_item?.IsSeries == true && CurrentEpisode > 0)
         {
-            return;
-        }
-
-        _uzAioCts?.Cancel();
-        _uzAioCts?.Dispose();
-        _uzAioCts = new CancellationTokenSource();
-        SearchUzAioButton.IsEnabled = false;
-        CloudShareStatusText.Text = "正在用 uzVideo 聚合源（欧歌）搜索，会打开一个网页窗口…";
-        CloudShareLoading.Visibility = Visibility.Visible;
-        CloudShareMessage.Visibility = Visibility.Collapsed;
-        try
-        {
-            var more = await UzAioSearchService.SearchAsync(_item.Title, _uzAioCts.Token);
-            var existing = (CloudShareRepeater.ItemsSource as IEnumerable<CloudShare>)?.ToList() ?? [];
-            var merged = existing.ToList();
-            var urls = new HashSet<string>(merged.Select(share => share.Url), StringComparer.OrdinalIgnoreCase);
-            foreach (var share in more)
+            var episode = CurrentEpisode;
+            var season = CurrentSeason;
+            string[] patterns =
+            [
+                $"S{season:00}E{episode:00}",
+                $"S{season}E{episode}",
+                $"第{episode:00}集",
+                $"第{episode}集",
+            ];
+            var matched = files.FirstOrDefault(file =>
+                patterns.Any(pattern => file.Name.Contains(pattern, StringComparison.OrdinalIgnoreCase)));
+            if (matched is not null)
             {
-                if (urls.Add(share.Url))
-                {
-                    merged.Add(share);
-                }
+                return matched;
             }
 
-            CloudShareRepeater.ItemsSource = merged;
-            CloudShareMessage.Text = more.Count > 0
-                ? $"uzVideo 聚合源补充了 {more.Count} 条网盘分享。"
-                : "uzVideo 聚合源没有返回新的网盘分享。";
-            CloudShareMessage.Visibility = Visibility.Visible;
+            return files.OrderBy(file => file.Name, StringComparer.OrdinalIgnoreCase).FirstOrDefault();
         }
-        catch (OperationCanceledException)
-        {
-        }
-        catch (Exception ex)
-        {
-            CloudShareMessage.Text = "uzVideo 聚合搜索失败：" + ex.Message;
-            CloudShareMessage.Visibility = Visibility.Visible;
-        }
-        finally
-        {
-            CloudShareLoading.Visibility = Visibility.Collapsed;
-            SearchUzAioButton.IsEnabled = true;
-        }
+
+        return files.OrderByDescending(file => file.Size).FirstOrDefault();
     }
 
     private async void ImportShare_Click(object sender, RoutedEventArgs e) => await ImportManualShareAsync();
@@ -631,11 +715,14 @@ public sealed partial class DetailPage : Page
 
     private async void CloudShareFilePlay_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not FrameworkElement { Tag: CloudShareFile file })
+        if (sender is FrameworkElement { Tag: CloudShareFile file })
         {
-            return;
+            await PlayCloudShareFileAsync(file);
         }
+    }
 
+    private async Task PlayCloudShareFileAsync(CloudShareFile file)
+    {
         if (file.Provider is not ("quark" or "baidu"))
         {
             ShowNotice("目前只接入了夸克网盘和百度网盘的转存与播放。", InfoBarSeverity.Warning);

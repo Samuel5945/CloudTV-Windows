@@ -21,7 +21,7 @@
                 <StackPanel Spacing="5">
                     <TextBlock Text="搜索" Style="{StaticResource PageTitleStyle}" />
                     <TextBlock
-                        Text="在本地精选片单与 TMDB 中文片库中查找电影、剧集、演员与类型。"
+                        Text="在 TMDB 实时中文片库中查找电影、剧集，并按题材、年份、榜单浏览。"
                         Style="{StaticResource CaptionStyle}"
                         FontSize="13.5" />
                 </StackPanel>
@@ -118,8 +118,43 @@
                         Foreground="{StaticResource TextTertiaryBrush}" />
                 </Grid>
 
+                <!-- Live TMDB browse filters -->
+                <StackPanel Orientation="Horizontal" Spacing="9">
+                    <TextBlock
+                        Text="题材"
+                        FontSize="12.5"
+                        Foreground="{StaticResource TextTertiaryBrush}"
+                        VerticalAlignment="Center" />
+                    <ComboBox
+                        x:Name="GenreFilter"
+                        Width="150"
+                        SelectionChanged="BrowseFilter_SelectionChanged" />
+                    <TextBlock
+                        Text="年份"
+                        FontSize="12.5"
+                        Foreground="{StaticResource TextTertiaryBrush}"
+                        VerticalAlignment="Center" />
+                    <ComboBox
+                        x:Name="YearFilter"
+                        Width="125"
+                        SelectionChanged="BrowseFilter_SelectionChanged" />
+                    <TextBlock
+                        Text="榜单"
+                        FontSize="12.5"
+                        Foreground="{StaticResource TextTertiaryBrush}"
+                        VerticalAlignment="Center" />
+                    <ComboBox
+                        x:Name="SortFilter"
+                        Width="140"
+                        SelectionChanged="BrowseFilter_SelectionChanged" />
+                    <Button
+                        Content="清除筛选"
+                        Style="{StaticResource PillButtonStyle}"
+                        Click="ClearBrowseFilters_Click" />
+                </StackPanel>
+
                 <!-- Results -->
-                <StackPanel x:Name="ResultsPanel" Spacing="13">
+                <StackPanel x:Name="ResultsPanel" Spacing="13" Visibility="Collapsed">
                     <TextBlock
                         x:Name="ResultTitle"
                         FontSize="18"
@@ -140,11 +175,12 @@
                 </StackPanel>
 
                 <!-- Live metadata search (TMDB zh addon) -->
-                <StackPanel x:Name="OnlineSection" Spacing="12" Visibility="Collapsed">
+                <StackPanel x:Name="OnlineSection" Spacing="12">
                     <Grid>
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <TextBlock
-                                Text="在线搜索"
+                                x:Name="OnlineSectionTitle"
+                                Text="TMDB 实时片库"
                                 FontSize="18"
                                 FontWeight="SemiBold"
                                 Foreground="{StaticResource TextPrimaryBrush}" />
@@ -168,7 +204,7 @@
                             Foreground="{StaticResource AccentBrush}" />
                         <TextBlock
                             x:Name="OnlineStatusText"
-                            Text="正在搜索在线片库…"
+                            Text="正在加载 TMDB 实时片库…"
                             FontSize="12.5"
                             Foreground="{StaticResource TextSecondaryBrush}"
                             VerticalAlignment="Center" />

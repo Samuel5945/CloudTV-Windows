@@ -6,6 +6,7 @@
     <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
     <RootNamespace>CloudTv.Desktop</RootNamespace>
     <AssemblyName>CloudTv</AssemblyName>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <Version>0.7.0</Version>
     <FileVersion>0.7.0.0</FileVersion>
     <InformationalVersion>0.7.0</InformationalVersion>

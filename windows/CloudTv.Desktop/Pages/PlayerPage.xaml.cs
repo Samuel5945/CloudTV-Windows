@@ -1251,6 +1251,7 @@ public sealed partial class PlayerPage : Page
                     : Microsoft.UI.Windowing.AppWindowPresenterKind.Overlapped);
             _isFullScreen = fullScreen;
             ToolTipService.SetToolTip(FullScreenButton, fullScreen ? "退出全屏" : "全屏");
+            FullScreenButtonText.Text = fullScreen ? "退出全屏" : "全屏";
         }
         catch (Exception ex)
         {
@@ -1258,7 +1259,13 @@ public sealed partial class PlayerPage : Page
         }
     }
 
-    internal bool ToggleFullScreenForSmoke() => SetFullScreenAndGetState(!_isFullScreen);
+    internal bool ToggleFullScreenForSmoke()
+    {
+        var requested = !_isFullScreen;
+        SetFullScreen(requested);
+        App.Log($"ToggleFullScreenForSmoke requested={requested} stored={_isFullScreen} presenter={App.Shell.AppWindow.Presenter.Kind}");
+        return _isFullScreen;
+    }
 
     private bool SetFullScreenAndGetState(bool fullScreen)
     {

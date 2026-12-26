@@ -23,6 +23,7 @@
                     <StackPanel Spacing="5">
                         <TextBlock Text="发现" Style="{StaticResource PageTitleStyle}" />
                         <TextBlock
+                            x:Name="DiscoverSubtitleText"
                             Text="从片单到片源，把今晚想看的电影定下来。"
                             Style="{StaticResource CaptionStyle}"
                             FontSize="13.5" />
@@ -292,7 +293,7 @@
                 </StackPanel>
 
                 <TextBlock
-                    Text="本地精选片单 + TMDB 中文在线搜索 · 图片来自 TMDB / Cinemeta"
+                    Text="TMDB 实时热门片单 · 图片来自 TMDB / Cinemeta"
                     FontSize="11"
                     Foreground="{StaticResource TextTertiaryBrush}"
                     HorizontalAlignment="Center"

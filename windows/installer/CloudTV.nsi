@@ -30,6 +30,8 @@ RequestExecutionLevel user
 !define MUI_ABORTWARNING
 !define MUI_ICON "..\CloudTv.Desktop\Assets\app.ico"
 !define MUI_UNICON "..\CloudTv.Desktop\Assets\app.ico"
+Icon "..\CloudTv.Desktop\Assets\app.ico"
+UninstallIcon "..\CloudTv.Desktop\Assets\app.ico"
 !define MUI_WELCOMEPAGE_TITLE "安装 CloudTV ${VERSION}"
 !define MUI_WELCOMEPAGE_TEXT "CloudTV for Windows 是一款 TMDB 搜索、磁力 P2P 流媒体、夸克 / 百度网盘播放客户端。$\r$\n$\r$\n下一步可以选择安装位置。默认安装到当前用户目录，无需管理员权限；也可以点「浏览」选择其它你有写权限的文件夹。$\r$\n$\r$\n安装不会删除已有的登录会话、收藏、历史和设置。"
 !define MUI_DIRECTORYPAGE_TEXT_TOP "请选择 CloudTV 的安装位置。默认是当前用户目录；可点「浏览」选其它位置。卸载时只应移除 CloudTV 自己安装的文件。"

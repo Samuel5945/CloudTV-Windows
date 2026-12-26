@@ -12,6 +12,7 @@ public sealed partial class HomePage : Page
 {
     private IReadOnlyList<MediaItem> _heroes = [];
     private int _heroIndex;
+    private CancellationTokenSource? _discoverCts;
 
     public HomePage()
     {
@@ -22,16 +23,66 @@ public sealed partial class HomePage : Page
     {
         base.OnNavigatedTo(e);
 
-        _heroes = App.Catalog.Featured.Count > 0 ? App.Catalog.Featured : App.Catalog.Items;
-        if (_heroIndex >= _heroes.Count)
-        {
-            _heroIndex = 0;
-        }
-
-        MoviesRepeater.ItemsSource = App.Catalog.Movies;
-        SeriesRepeater.ItemsSource = App.Catalog.Series;
-        ShowHero();
+        _heroes = [];
+        _heroIndex = 0;
+        MoviesRepeater.ItemsSource = Array.Empty<MediaItem>();
+        SeriesRepeater.ItemsSource = Array.Empty<MediaItem>();
+        DiscoverSubtitleText.Text = "正在加载 TMDB 实时片单…";
         RefreshPersonalRows();
+        _discoverCts?.Cancel();
+        _discoverCts?.Dispose();
+        _discoverCts = new CancellationTokenSource();
+        _ = LoadDiscoverAsync(_discoverCts.Token);
+    }
+
+    protected override void OnNavigatedFrom(NavigationEventArgs e)
+    {
+        base.OnNavigatedFrom(e);
+        _discoverCts?.Cancel();
+        _discoverCts?.Dispose();
+        _discoverCts = null;
+    }
+
+    private async Task LoadDiscoverAsync(CancellationToken token)
+    {
+        try
+        {
+            var movieTask = App.Online.GetCatalogPageAsync("movie", "tmdb.top", null, token);
+            var seriesTask = App.Online.GetCatalogPageAsync("series", "tmdb.top", null, token);
+            await Task.WhenAll(movieTask, seriesTask);
+            if (token.IsCancellationRequested)
+            {
+                return;
+            }
+
+            var movies = movieTask.Result;
+            var series = seriesTask.Result;
+            MoviesRepeater.ItemsSource = movies;
+            SeriesRepeater.ItemsSource = series;
+            _heroes = movies.Where(item => !string.IsNullOrWhiteSpace(item.BackdropUrl)).Take(4)
+                .Concat(series.Where(item => !string.IsNullOrWhiteSpace(item.BackdropUrl)).Take(2))
+                .GroupBy(item => item.Id, StringComparer.OrdinalIgnoreCase)
+                .Select(group => group.First())
+                .ToList();
+            _heroIndex = 0;
+            ShowHero();
+            DiscoverSubtitleText.Text = "TMDB 实时片单 · 热门电影 / 热门剧集";
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            DiscoverSubtitleText.Text = "TMDB 实时片单加载失败：" + ex.Message;
+            if (_heroes.Count == 0)
+            {
+                HeroKicker.Text = "TMDB 加载失败";
+                HeroTitle.Text = "暂时没有实时片单";
+                HeroMeta.Text = "可以打开搜索页重试，或检查网络后再回来。";
+                HeroOverview.Text = string.Empty;
+                HeroRating.Text = string.Empty;
+            }
+        }
     }
 
     private void RefreshPersonalRows()
@@ -61,7 +112,7 @@ public sealed partial class HomePage : Page
 
         var item = _heroes[_heroIndex];
         HeroImage.Source = item.BackdropImage;
-        HeroKicker.Text = $"编辑精选 · {item.Highlight}";
+        HeroKicker.Text = $"TMDB 实时热门 · {item.KindLabel}";
         HeroTitle.Text = item.Title;
         HeroMeta.Text = $"{item.OriginalTitle}  ·  {item.MetaLine}";
         HeroOverview.Text = item.Overview;
@@ -136,4 +187,13 @@ public sealed partial class HomePage : Page
         App.Shell.Navigate("search", new SearchRequest(Kind: "series"));
 
     internal void ScrollForSmoke(double offset) => PageScroll.ChangeView(null, offset, null, true);
+
+    internal int DiscoverMovieCountForSmoke =>
+        (MoviesRepeater.ItemsSource as IEnumerable<MediaItem>)?.Count() ?? 0;
+
+    internal int DiscoverSeriesCountForSmoke =>
+        (SeriesRepeater.ItemsSource as IEnumerable<MediaItem>)?.Count() ?? 0;
+
+    internal IReadOnlyList<MediaItem> DiscoverMoviesForSmoke =>
+        (MoviesRepeater.ItemsSource as IEnumerable<MediaItem>)?.ToList() ?? [];
 }

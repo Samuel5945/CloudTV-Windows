@@ -11,6 +11,7 @@ public sealed class AppSettings
     public bool SearchBaiduShares { get; set; } = true;
     public double PlaybackSpeed { get; set; } = 1;
     public double PlaybackVolume { get; set; } = 80;
+    public bool PreferCloudSources { get; set; }
 }
 
 public sealed class HistoryRecord

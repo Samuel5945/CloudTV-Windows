@@ -148,8 +148,8 @@
                             Padding="10,7,10,7"
                             Click="CloudShareFiles_Click"
                             Tag="{x:Bind}"
-                            AutomationProperties.Name="解析分享文件">
-                            <TextBlock Text="查看文件" FontSize="12.5" FontWeight="SemiBold" />
+                            AutomationProperties.Name="解析并播放分享">
+                            <TextBlock Text="播放" FontSize="12.5" FontWeight="SemiBold" />
                         </Button>
                         <Button
                             Style="{StaticResource SecondaryButtonStyle}"
@@ -451,6 +451,19 @@
                             HorizontalAlignment="Right"
                             VerticalAlignment="Center">
                             <TextBlock
+                                Text="优先"
+                                FontSize="12"
+                                Foreground="{StaticResource TextTertiaryBrush}"
+                                VerticalAlignment="Center" />
+                            <ComboBox
+                                x:Name="SourceOrderCombo"
+                                Width="120"
+                                SelectionChanged="SourceOrderCombo_SelectionChanged"
+                                AutomationProperties.Name="片源优先顺序">
+                                <ComboBoxItem Content="磁力优先" />
+                                <ComboBoxItem Content="网盘优先" />
+                            </ComboBox>
+                            <TextBlock
                                 Text="排序"
                                 FontSize="12"
                                 Foreground="{StaticResource TextTertiaryBrush}"
@@ -598,13 +611,6 @@
                             Padding="12,6,12,6"
                             FontSize="12.5"
                             Click="ImportShare_Click" />
-                        <Button
-                            x:Name="SearchUzAioButton"
-                            Content="补充搜索 uz 源"
-                            Style="{StaticResource SecondaryButtonStyle}"
-                            Padding="12,6,12,6"
-                            FontSize="12.5"
-                            Click="SearchUzAio_Click" />
                     </StackPanel>
 
                     <StackPanel x:Name="CloudShareLoading" Visibility="Collapsed" Orientation="Horizontal" Spacing="9">
