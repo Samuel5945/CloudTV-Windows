@@ -543,6 +543,77 @@ pub fn search_quark_shares(keyword: &str) -> Result<Vec<CloudShare>> {
     Ok(shares)
 }
 
+/// PanSou public API — Baidu share links. Transfer/listing needs the logged-in
+/// Baidu cookie (see list_baidu_share_files / prepare_baidu_share_playback).
+pub fn search_baidu_shares(keyword: &str) -> Result<Vec<CloudShare>> {
+    let keyword = keyword.trim();
+    if keyword.is_empty() {
+        return Err(anyhow!("没有可搜索的片名。"));
+    }
+    let client = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(45))
+        .user_agent(CLOUD_SHARE_USER_AGENT)
+        .build()
+        .context("创建百度云分享搜索客户端")?;
+    let url = format!(
+        "https://so.252035.xyz/api/search?kw={}&cloud_types=baidu",
+        urlencoding::encode(keyword)
+    );
+    let text = client
+        .get(&url)
+        .send()
+        .context("请求 PanSou 百度云分享搜索")?
+        .error_for_status()
+        .context("PanSou 百度搜索 HTTP 错误")?
+        .text()
+        .context("读取 PanSou 百度响应")?;
+    let document: Value = serde_json::from_str(&text).context("PanSou 返回了无效 JSON")?;
+    let entries = document
+        .get("data")
+        .and_then(|data| data.get("merged_by_type"))
+        .and_then(|merged| merged.get("baidu"))
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let mut shares = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for entry in entries {
+        let Some(url) = entry.get("url").and_then(Value::as_str) else {
+            continue;
+        };
+        let host_ok = url.contains("pan.baidu.com/s/") || url.contains("yun.baidu.com/s/");
+        if !host_ok || !seen.insert(url.to_string()) {
+            continue;
+        }
+        shares.push(CloudShare {
+            provider: "baidu".to_string(),
+            url: url.to_string(),
+            password: entry
+                .get("password")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_string(),
+            note: entry
+                .get("note")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_string(),
+            source: entry
+                .get("source")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_string(),
+        });
+        if shares.len() >= 6 {
+            break;
+        }
+    }
+    Ok(shares)
+}
+
 /// Resolve a public Quark share URL into its playable video files. Directories
 /// are walked breadth-first (up to 14 API pages), without needing an account.
 pub fn list_quark_share_files(share: &CloudShare) -> Result<Vec<CloudShareFile>> {
@@ -923,6 +994,344 @@ fn resolve_baidu_redirect(cookie: &str, initial: &str) -> Result<String> {
     Err(anyhow!("百度网盘下载地址重定向次数过多"))
 }
 
+const BAIDU_SHARE_UA: &str = "netdisk;P2SP;3.0.0.8;netdisk;11.12.3;ANG-AN00;android-android;10.0;JSbridge4.4.0;jointBridge;1.1.0;";
+
+struct BaiduShareContext {
+    cookie: String,
+    bdstoken: String,
+    share_uk: String,
+    share_id: String,
+    feature: String,
+}
+
+fn baidu_share_feature(url: &str) -> Result<String> {
+    let path = url.split('?').next().unwrap_or(url);
+    let segments: Vec<&str> = path.split('/').filter(|part| !part.is_empty()).collect();
+    let index = segments
+        .iter()
+        .position(|segment| *segment == "s")
+        .ok_or_else(|| anyhow!("无法从百度网盘分享链接中取出分享 ID。"))?;
+    let feature = urlencoding::decode(
+        segments
+            .get(index + 1)
+            .ok_or_else(|| anyhow!("无法从百度网盘分享链接中取出分享 ID。"))?,
+    )
+    .map(|value| value.into_owned())
+    .unwrap_or_else(|_| segments[index + 1].to_string());
+    if !feature.starts_with('1') {
+        return Err(anyhow!("这个百度网盘分享链接格式不受支持。"));
+    }
+    Ok(feature)
+}
+
+fn baidu_share_get(
+    client: &reqwest::blocking::Client,
+    url: &str,
+    cookie: &str,
+    ua: &str,
+    referer: &str,
+) -> Result<String> {
+    let response = client
+        .get(url)
+        .header("Cookie", cookie)
+        .header("User-Agent", ua)
+        .header("Referer", referer)
+        .send()
+        .with_context(|| format!("请求百度网盘分享接口 {url}"))?;
+    let status = response.status();
+    let text = response.text().context("读取百度网盘分享响应")?;
+    if !status.is_success() {
+        return Err(anyhow!(
+            "百度网盘分享接口返回 HTTP {}：{}",
+            status.as_u16(),
+            shorten(&text)
+        ));
+    }
+    Ok(text)
+}
+
+fn baidu_share_post_form(
+    client: &reqwest::blocking::Client,
+    url: &str,
+    cookie: &str,
+    ua: &str,
+    referer: &str,
+    fields: &[(&str, &str)],
+) -> Result<(String, Vec<String>)> {
+    let body = fields
+        .iter()
+        .map(|(key, value)| format!("{}={}", urlencoding::encode(key), urlencoding::encode(value)))
+        .collect::<Vec<_>>()
+        .join("&");
+    let response = client
+        .post(url)
+        .header("Cookie", cookie)
+        .header("User-Agent", ua)
+        .header("Referer", referer)
+        .header("Content-Type", "application/x-www-form-urlencoded")
+        .body(body)
+        .send()
+        .with_context(|| format!("POST 百度网盘分享接口 {url}"))?;
+    let status = response.status();
+    let set_cookies: Vec<String> = response
+        .headers()
+        .get_all("set-cookie")
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .filter_map(|value| value.split(';').next())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+        .collect();
+    let text = response.text().context("读取百度网盘分享 POST 响应")?;
+    if !status.is_success() {
+        return Err(anyhow!(
+            "百度网盘分享 POST 返回 HTTP {}：{}",
+            status.as_u16(),
+            shorten(&text)
+        ));
+    }
+    Ok((text, set_cookies))
+}
+
+fn capture_group(html: &str, pattern: &str) -> String {
+    regex::Regex::new(pattern)
+        .ok()
+        .and_then(|regex| regex.captures(html))
+        .and_then(|captures| captures.get(1))
+        .map(|value| value.as_str().to_string())
+        .unwrap_or_default()
+}
+
+fn baidu_share_context(cookie: &str, share: &CloudShare) -> Result<BaiduShareContext> {
+    let feature = baidu_share_feature(&share.url)?;
+    let client = baidu_api_client()?;
+    let page_url = format!("https://pan.baidu.com/s/{feature}");
+    let html = baidu_share_get(
+        &client,
+        &page_url,
+        cookie,
+        BAIDU_SHARE_UA,
+        "https://pan.baidu.com/disk/home",
+    )?;
+    if html.contains("error-404") || html.contains("platform-non-found") {
+        return Err(anyhow!("这个百度网盘分享链接已失效或不存在。"));
+    }
+    let bdstoken = capture_group(&html, r#""bdstoken"\s*:\s*"([^"]+)""#);
+    let share_uk = capture_group(&html, r#""share_uk"\s*:\s*"?(\d+)"?"#);
+    let share_id = capture_group(&html, r#""shareid"\s*:\s*"?(\d+)"?"#);
+    if bdstoken.is_empty() || share_uk.is_empty() || share_id.is_empty() {
+        return Err(anyhow!(
+            "百度分享页没有返回有效 token，可能需要重新登录百度网盘。"
+        ));
+    }
+    let mut effective_cookie = cookie.to_string();
+    let password = share_password(share);
+    if !password.is_empty() {
+        let verify_url = format!(
+            "https://pan.baidu.com/share/verify?shareid={}&time={}&clienttype=1&uk={}",
+            urlencoding::encode(&share_id),
+            chrono::Utc::now().timestamp_millis(),
+            urlencoding::encode(&share_uk)
+        );
+        let (body, set_cookies) = baidu_share_post_form(
+            &client,
+            &verify_url,
+            &effective_cookie,
+            BAIDU_SHARE_UA,
+            &page_url,
+            &[
+                ("pwd", password.as_str()),
+                ("vcode", "null"),
+                ("vcode_str", "null"),
+                ("bdstoken", bdstoken.as_str()),
+            ],
+        )?;
+        let document: Value = serde_json::from_str(&body).context("百度分享验证响应不是 JSON")?;
+        let errno = value_i64(document.get("errno")).unwrap_or(-1);
+        if errno != 0 {
+            return Err(anyhow!(
+                "{}",
+                if errno == -9 {
+                    "百度网盘提取码错误。".to_string()
+                } else {
+                    format!("百度网盘分享验证失败（errno {errno}）。")
+                }
+            ));
+        }
+        if !set_cookies.is_empty() {
+            effective_cookie.push_str("; ");
+            effective_cookie.push_str(&set_cookies.join("; "));
+        }
+    }
+    Ok(BaiduShareContext {
+        cookie: effective_cookie,
+        bdstoken,
+        share_uk,
+        share_id,
+        feature,
+    })
+}
+
+/// Resolve a public Baidu share into video files using the logged-in cookie.
+/// Mirrors CloudTv.Desktop.Services.BaiduShareService.ListFilesAsync.
+pub fn list_baidu_share_files(share: &CloudShare, cookie: &str) -> Result<Vec<CloudShareFile>> {
+    let context = baidu_share_context(cookie, share)?;
+    let client = baidu_api_client()?;
+    let mut queue: VecDeque<Option<String>> = VecDeque::new();
+    queue.push_back(None);
+    let mut visited: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut files = Vec::new();
+    let shorturl = context.feature.strip_prefix('1').unwrap_or(&context.feature);
+    let referer = format!("https://pan.baidu.com/s/{}", context.feature);
+    while let Some(directory) = queue.pop_front() {
+        if visited.len() >= 24 {
+            break;
+        }
+        let key = directory.clone().unwrap_or_default();
+        if !visited.insert(key) {
+            continue;
+        }
+        let dir_query = directory
+            .as_ref()
+            .map(|dir| format!("&dir={}", urlencoding::encode(dir)))
+            .unwrap_or_default();
+        let list_url = format!(
+            "https://pan.baidu.com/share/list?bdstoken={}&root={}&web=5&app_id=250528&shorturl={}&channel=chunlei&page=1&num=100&order=time&desc=1{dir_query}",
+            urlencoding::encode(&context.bdstoken),
+            if directory.is_none() { "1" } else { "0" },
+            urlencoding::encode(shorturl)
+        );
+        let text = match baidu_share_get(
+            &client,
+            &list_url,
+            &context.cookie,
+            BAIDU_BROWSER_UA,
+            &referer,
+        ) {
+            Ok(text) => text,
+            Err(_) => continue,
+        };
+        let document: Value = match serde_json::from_str(&text) {
+            Ok(document) => document,
+            Err(_) => continue,
+        };
+        if value_i64(document.get("errno")).unwrap_or(-1) != 0 {
+            continue;
+        }
+        let Some(entries) = document.get("list").and_then(Value::as_array) else {
+            continue;
+        };
+        for entry in entries {
+            let name = entry
+                .get("server_filename")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            if name.is_empty() {
+                continue;
+            }
+            let path = entry
+                .get("path")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            if value_i64(entry.get("isdir")).unwrap_or(0) == 1 {
+                if !path.is_empty() && queue.len() < 80 {
+                    queue.push_back(Some(path));
+                }
+                continue;
+            }
+            let size = value_i64(entry.get("size")).unwrap_or(0);
+            if !is_video_filename(name) || size < 5 * 1024 * 1024 {
+                continue;
+            }
+            let directory_path = if let Some(index) = path.rfind('/') {
+                path[..=index].to_string()
+            } else {
+                directory.clone().unwrap_or_default()
+            };
+            files.push(CloudShareFile {
+                name: name.to_string(),
+                path: directory_path,
+                size,
+                fid: value_id_string(entry.get("fs_id")),
+                fid_token: String::new(),
+                parent_id: directory.clone().unwrap_or_default(),
+            });
+        }
+    }
+    files.sort_by(|left, right| {
+        left.path
+            .cmp(&right.path)
+            .then_with(|| left.name.cmp(&right.name))
+    });
+    files.truncate(100);
+    Ok(files)
+}
+
+/// Transfer a Baidu share file into `/CloudTV` (reuse an existing file) and
+/// resolve its signed playback URL.
+pub fn prepare_baidu_share_playback(
+    cookie: &str,
+    share: &CloudShare,
+    file: &CloudShareFile,
+) -> Result<String> {
+    let context = baidu_share_context(cookie, share)?;
+    let client = baidu_api_client()?;
+    let share_page = format!("https://pan.baidu.com/s/{}", context.feature);
+    let existing = list_baidu_folder(&context.cookie, "/CloudTV")
+        .ok()
+        .and_then(|files| files.into_iter().find(|entry| !entry.is_folder && entry.name == file.name));
+    let target = if let Some(existing) = existing {
+        existing
+    } else {
+        let fsid_list = format!("[{}]", file.fid);
+        let query = format!(
+            "app_id=250528&channel=chunlei&clienttype=0&web=1&bdstoken={}&from={}&shareid={}&filename={}&item_num=1&fs_id={}&referer={}",
+            urlencoding::encode(&context.bdstoken),
+            urlencoding::encode(&context.share_uk),
+            urlencoding::encode(&context.share_id),
+            urlencoding::encode(&file.name),
+            urlencoding::encode(&fsid_list),
+            urlencoding::encode(&share_page)
+        );
+        let transfer_url = format!("https://pan.baidu.com/share/transfer?{query}");
+        let (body, _) = baidu_share_post_form(
+            &client,
+            &transfer_url,
+            &context.cookie,
+            BAIDU_BROWSER_UA,
+            &share_page,
+            &[("fsidlist", fsid_list.as_str()), ("path", "/CloudTV")],
+        )?;
+        let document: Value = serde_json::from_str(&body).context("百度转存响应不是 JSON")?;
+        let errno = value_i64(document.get("errno")).unwrap_or(-1);
+        if errno != 0 && errno != 2 {
+            let message = document
+                .get("show_msg")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            return Err(anyhow!("百度网盘转存失败（errno {errno}）：{message}"));
+        }
+        let mut found = list_baidu_folder(&context.cookie, "/CloudTV")
+            .ok()
+            .and_then(|files| files.into_iter().find(|entry| !entry.is_folder && entry.name == file.name));
+        if found.is_none() {
+            std::thread::sleep(Duration::from_millis(800));
+            found = list_baidu_folder(&context.cookie, "/CloudTV")
+                .ok()
+                .and_then(|files| files.into_iter().find(|entry| !entry.is_folder && entry.name == file.name));
+        }
+        found.ok_or_else(|| anyhow!("百度网盘没有确认转存完成，请稍后在 /CloudTV 里查看。"))?
+    };
+    let path = if target.path.is_empty() {
+        format!("/CloudTV/{}", file.name)
+    } else {
+        target.path.clone()
+    };
+    baidu_playback_url(&context.cookie, &path, &target.fid)
+}
+
 #[repr(C)]
 struct DataBlob {
     cb_data: u32,
@@ -1278,6 +1687,37 @@ mod tests {
             .expect("baidu range request failed");
         eprintln!("baidu range status={} content-range={:?}", response.status(), response.headers().get("content-range"));
         assert!(response.status().is_success());
+    }
+
+    #[test]
+    #[ignore]
+    fn live_probe_baidu_share_search_and_list() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .join(".tvcloud-build")
+            .join("gpui-data-preview");
+        let session = load_session(&root, "baidu").expect("needs baidu DPAPI session");
+        let shares = search_baidu_shares("流浪地球").expect("baidu share search failed");
+        eprintln!("baidu shares={}", shares.len());
+        for share in shares.iter().take(2) {
+            eprintln!("  {} pwd={} {}", share.note, share.password, share.url);
+        }
+        let mut total = 0;
+        for share in shares.iter().take(4) {
+            match list_baidu_share_files(share, &session.cookie) {
+                Ok(files) => {
+                    eprintln!("files for {} = {}", share.url, files.len());
+                    for file in files.iter().take(3) {
+                        eprintln!("  {} | {} | {}", file.name, file.size, file.path);
+                    }
+                    total += files.len();
+                    if total > 0 { break; }
+                }
+                Err(error) => eprintln!("list {} failed: {error:#}", share.url),
+            }
+        }
+        assert!(total > 0, "no baidu share files parsed");
     }
 
 }

@@ -100,7 +100,7 @@ cargo run --manifest-path .\windows-gpui\Cargo.toml --bin cloudtv-next
 - 新增 `src/player.rs`：创建 render-only 的 Win32 子窗口、以 `--wid` 启动 mpv.exe、经命名管道 JSON IPC 每 250 ms 读 `time-pos / duration / pause / eof-reached`；暂停/继续、±10 秒、全屏按钮和 250 ms 状态刷新已经接到 GPUI 播放页。
 - 进程归属：mpv 进入 `KILL_ON_JOB_CLOSE` 的 Job Object；退出播放页时 `PlayerHandle` Drop 会停掉 IPC worker、结束并等待 mpv、销毁子窗口。
 - 实测（截图 `docs/rewrite-player.png`）：`cloudtv-next --play <本地视频>` 打开播放页，Sintel 预告片正常显示；点「暂停」显示 `0:22 / 0:52 · 已暂停`，点「+10 秒」后变为 `0:32 / 0:52`（画面同时跳到新位置）；点「退出播放」后 `Get-Process mpv` 为空。`cargo test --lib` 仍是 7 passed + 1 ignored。
-- 当前输入：`--play <path>` 本地文件，或详情页候选的「磁力播放」（见下节）。网盘直链与 Range 服务后续已接入（见夸克网盘/云分享章节）；`cargo test --lib` 当前 8 passed + 7 ignored。
+- 当前输入：`--play <path>` 本地文件，或详情页候选的「磁力播放」（见下节）。网盘直链与 Range 服务后续已接入（见夸克网盘/云分享章节）；`cargo test --lib` 当前 9 passed + 8 ignored。
 
 ![重写版播放页](docs/rewrite-player.png)
 
@@ -132,7 +132,7 @@ cargo run --manifest-path .\windows-gpui\Cargo.toml --bin cloudtv-next
 - `prepare_quark_share_playback` 移植 C# `QuarkAccountService.PreparePlaybackAsync`：在夸克网盘 `TVCloud/<shareId>/` 里找同名同大小的文件，已存在就直接复用；否则取新 token 后调用 `sharepage/save`、轮询 `task_id`、必要时回查目录，最后取下载 URL。返回的 URL 仍走 `cloud_stream.rs` 的本地 Range 代理给 mpv。
 - 详情页新增「云分享 · 夸克网盘（优先）」区：点「搜索夸克云分享」（关键词是当前影片标题）→ 分享列表（备注/提取码/来源/链接）→「查看文件」→ 文件列表（路径、大小）→「转存并播放」；长备注截到 64 字，避免撑坏布局。
 - 实测：详情页《星际穿越》点搜索得到夸克分享；「查看文件」解析出 `Interstellar.2014.BluRay.1080p.x265.10bit.2Audio.MNHF-FRDS.mkv`（8.47 GB）。截图 `docs/rewrite-cloud-share-files.png`。网络探针实测搜索「沙丘」返回 8 条、首个分享解析出 10 个视频；对已有文件 `https://pan.quark.cn/s/23a0174e7eb9`（70.22 GB Interstellar）执行 `prepare_quark_share_playback` 成功走复用路径并拿到 `dl-pc-zb.drive.quark.cn` 下载 URL，**没有往用户的网盘新增文件**。
-- **新建转存已实写验证**（ignored 探针 `live_probe_quark_fresh_transfer`）：分享 `https://pan.quark.cn/s/83a867ba90d2` 里的 25,208,266 字节 `Love Death and Robots S02E06 All Through The House.mkv` 走完整的 token → fresh token → save → 轮询 task → 下载 URL 路径；随后在用户夸克 `TVCloud/83a867ba90d2/` 里列出同名同大小文件，并拿到 `dl-pc-zb.pds.quark.cn` 的播放 URL。这个 24 MB 测试文件留在用户的夸克网盘 TVCloud 下作为验证痕迹。百度网盘分享、Rust 自带登录窗口仍缺。`cargo test --lib` 当前 **8 passed, 7 ignored**。
+- **新建转存已实写验证**（ignored 探针 `live_probe_quark_fresh_transfer`）：分享 `https://pan.quark.cn/s/83a867ba90d2` 里的 25,208,266 字节 `Love Death and Robots S02E06 All Through The House.mkv` 走完整的 token → fresh token → save → 轮询 task → 下载 URL 路径；随后在用户夸克 `TVCloud/83a867ba90d2/` 里列出同名同大小文件，并拿到 `dl-pc-zb.pds.quark.cn` 的播放 URL。这个 24 MB 测试文件留在用户的夸克网盘 TVCloud 下作为验证痕迹。Rust 登录窗口与百度云分享后续已接入；`cargo test --lib` 当前 **9 passed, 8 ignored**。
 
 ![重写版夸克云分享文件列表](docs/rewrite-cloud-share-files.png)
 
@@ -186,3 +186,10 @@ cargo run --manifest-path .\windows-gpui\Cargo.toml --bin cloudtv-next
 - 登录窗口关闭或检测到登录 cookie 时，收集对应网盘的 cookie，用 DPAPI（CurrentUser + `CloudTV.CloudSession.v1`）加密并写入同一份 `cloud-session.json`，保留另一家网盘的会话；没有登录 cookie 的情况下不会覆盖现有会话（本次烟测关闭窗口后会话文件哈希未变）。
 - 网盘页新增「登录夸克网盘 / 登录百度网盘」和「刷新会话」按钮；没有会话时的提示框里也有「打开…登录窗口」。`cloud.rs` 新增 `save_session` + `CryptProtectData`，并加了 DPAPI 往返单测。
 - 实测：点「登录夸克网盘」后弹出标题为 `CloudTV Next · 连接夸克网盘` 的 WebView2 窗口，加载出夸克登录页（二维码可见）；关闭登录窗口后 GPUI 主窗口仍存活。**没有完成真实扫码登录**（需要用户手机扫码，本会话未执行）。
+
+### 百度云分享（搜索 / 文件解析 / 转存并播放）
+
+- `cloud.rs` 新增 `search_baidu_shares`（PanSou `cloud_types=baidu`）、`list_baidu_share_files` 和 `prepare_baidu_share_playback`：解析分享页 `bdstoken/share_uk/shareid`、提取码校验、`share/list` 最多 24 目录 BFS 收集视频；转存走 `/share/transfer` 到 `/CloudTV`（已存在同名文件则复用），再调用已有的 `baidu_playback_url` 返回签名地址。
+- 详情页云分享区现在是「夸克 / 百度网盘」，按设置里的两个来源开关搜索并合并显示；分享行标出「夸克」或「百度」。查看文件和「转存并播放」会按 provider 分派；百度走 `baidu_session` cookie，播放代理附带 `User-Agent: netdisk`。
+- 实测（ignored 探针 `live_probe_baidu_share_search_and_list`）：搜索「流浪地球」得到 6 个百度分享；第一个分享解析出 `/装歌分享/电影/流浪地球1/` 下的 `The.Wandering.Earth.2019.1080p.NF.WEB-DL.DDP5.1.Atmos.H.264.mkv`（5.78 GB）。
+- 未完成验证：混合搜索的 **UI** 实测时 PanSou 夸克接口超时（等待 45 秒），这次界面只显示错误，没有走完百度结果点击；百度分享的**新转存**（会写入用户百度网盘）未实际执行，代码编译通过但未像夸克新转存那样实写验证。

@@ -317,10 +317,9 @@ impl CloudTv {
     }
 
     fn load_shares(&mut self, cx: &mut Context<Self>) {
-        if !self.store.state.settings.search_quark_shares {
-            self.share_error = Some(
-                "设置里已关闭「搜索夸克云分享」；到设置打开后再试。".to_string(),
-            );
+        let settings = self.store.state.settings.clone();
+        if !settings.search_quark_shares && !settings.search_baidu_shares {
+            self.share_error = Some("设置里已关闭全部云分享搜索来源；到设置打开后再试。".to_string());
             cx.notify();
             return;
         }
@@ -342,7 +341,27 @@ impl CloudTv {
         self.share_files_generation = self.share_files_generation.wrapping_add(1);
         let generation = self.share_generation;
         cx.notify();
-        let task = cx.background_spawn(async move { cloud::search_quark_shares(&keyword) });
+        let task = cx.background_spawn(async move {
+            let mut shares = Vec::new();
+            let mut errors = Vec::new();
+            if settings.search_quark_shares {
+                match cloud::search_quark_shares(&keyword) {
+                    Ok(mut found) => shares.append(&mut found),
+                    Err(error) => errors.push(format!("夸克：{error:#}")),
+                }
+            }
+            if settings.search_baidu_shares {
+                match cloud::search_baidu_shares(&keyword) {
+                    Ok(mut found) => shares.append(&mut found),
+                    Err(error) => errors.push(format!("百度：{error:#}")),
+                }
+            }
+            if shares.is_empty() && !errors.is_empty() {
+                Err(anyhow::anyhow!(errors.join("；")))
+            } else {
+                Ok(shares)
+            }
+        });
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |this, cx| {
@@ -377,8 +396,23 @@ impl CloudTv {
         self.share_play_pending = false;
         self.share_files_generation = self.share_files_generation.wrapping_add(1);
         let generation = self.share_files_generation;
+        let is_baidu = share.provider.eq_ignore_ascii_case("baidu");
+        if is_baidu && self.baidu_session.is_none() {
+            self.share_files_loading = false;
+            self.share_files_error =
+                Some("解析百度云分享需要先登录百度网盘（网盘页点「登录百度网盘」）。".to_string());
+            cx.notify();
+            return;
+        }
+        let baidu_cookie = self.baidu_session.as_ref().map(|session| session.cookie.clone());
         cx.notify();
-        let task = cx.background_spawn(async move { cloud::list_quark_share_files(&share) });
+        let task = cx.background_spawn(async move {
+            if is_baidu {
+                cloud::list_baidu_share_files(&share, baidu_cookie.as_deref().unwrap_or(""))
+            } else {
+                cloud::list_quark_share_files(&share)
+            }
+        });
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |this, cx| {
@@ -1425,14 +1459,12 @@ impl CloudTv {
         window: &mut Window,
         url: String,
         file_name: String,
-        cookie: &str,
+        headers: Vec<(String, String)>,
+        source_label: &str,
+        provider_name: &str,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
         let mpv = player::find_mpv().ok_or_else(|| "找不到 mpv.exe".to_string())?;
-        let headers: Vec<(String, String)> = cloud::quark_player_headers(cookie)
-            .into_iter()
-            .map(|(name, value)| (name.to_string(), value))
-            .collect();
         let proxy = LocalCloudStream::start(url, headers)
             .map_err(|error| format!("启动本地云盘 Range 代理失败：{error:#}"))?;
         let local_url = proxy.url().to_string();
@@ -1444,7 +1476,7 @@ impl CloudTv {
         self.player_title = file_name;
         self.player_error = None;
         self.page = Page::Player;
-        self.begin_playback("夸克云分享", "夸克云分享", cx);
+        self.begin_playback(source_label, provider_name, cx);
         self.spawn_player_ticker(cx);
         Ok(())
     }
@@ -1468,9 +1500,17 @@ impl CloudTv {
             cx.notify();
             return;
         };
-        let Some(session) = self.cloud_session.clone() else {
-            self.share_files_error =
-                Some("转存和播放需要先登录夸克网盘（尚未检测到本机会话）。".to_string());
+        let is_baidu = share.provider.eq_ignore_ascii_case("baidu");
+        let session = if is_baidu {
+            self.baidu_session.clone()
+        } else {
+            self.cloud_session.clone()
+        };
+        let Some(session) = session else {
+            self.share_files_error = Some(format!(
+                "转存和播放需要先登录{}（尚未检测到本机会话）。",
+                share.provider
+            ));
             cx.notify();
             return;
         };
@@ -1487,7 +1527,11 @@ impl CloudTv {
         let cookie_for_task = session.cookie.clone();
         let cookie_for_player = session.cookie.clone();
         let task = cx.background_spawn(async move {
-            cloud::prepare_quark_share_playback(&cookie_for_task, &share, &file)
+            if is_baidu {
+                cloud::prepare_baidu_share_playback(&cookie_for_task, &share, &file)
+            } else {
+                cloud::prepare_quark_share_playback(&cookie_for_task, &share, &file)
+            }
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
@@ -1495,11 +1539,26 @@ impl CloudTv {
                 this.share_play_pending = false;
                 match result {
                     Ok(url) => {
+                        let headers: Vec<(String, String)> = if is_baidu {
+                            vec![("User-Agent".to_string(), "netdisk".to_string())]
+                        } else {
+                            cloud::quark_player_headers(&cookie_for_player)
+                                .into_iter()
+                                .map(|(name, value)| (name.to_string(), value))
+                                .collect()
+                        };
+                        let (source_label, provider_name) = if is_baidu {
+                            ("百度云分享", "百度网盘")
+                        } else {
+                            ("夸克云分享", "夸克云分享")
+                        };
                         if let Err(error) = this.start_cloud_proxy_playback(
                             window,
                             url,
                             file_name.clone(),
-                            &cookie_for_player,
+                            headers,
+                            source_label,
+                            provider_name,
                             cx,
                         ) {
                             this.share_files_error = Some(error);
@@ -1520,8 +1579,8 @@ impl CloudTv {
             .flex()
             .flex_col()
             .gap_2()
-            .child(div().text_xl().font_weight(FontWeight::SEMIBOLD).text_color(rgb(TEXT)).child("云分享 · 夸克网盘（优先）"))
-            .child(div().text_xs().text_color(rgb(MUTED)).child("先找云分享：可匿名查看分享内视频文件；确认后转存到你的网盘再播放。磁力只作兜底。"));
+            .child(div().text_xl().font_weight(FontWeight::SEMIBOLD).text_color(rgb(TEXT)).child("云分享 · 夸克 / 百度网盘（优先）"))
+            .child(div().text_xs().text_color(rgb(MUTED)).child("先找云分享：夸克匿名解析，百度需登录会话解析；查看视频文件后转存到你的网盘再播放。磁力只作兜底。"));
 
         section = section.child(
             div()
@@ -1541,7 +1600,7 @@ impl CloudTv {
                         .cursor_pointer()
                         .hover(|style| style.bg(rgb(0x1c405a)))
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.load_shares(cx)))
-                        .child("搜索夸克云分享"),
+                        .child("搜索云分享"),
                 )
                 .child(div().text_xs().text_color(rgb(MUTED)).child(format!("关键词：{}", self.share_keyword))),
         );
@@ -1567,7 +1626,7 @@ impl CloudTv {
             && self.share_error.is_none()
             && self.share_results.is_empty()
         {
-            section = section.child(div().text_sm().text_color(rgb(MUTED)).child("没有找到夸克云分享。"));
+            section = section.child(div().text_sm().text_color(rgb(MUTED)).child("没有找到云分享。"));
         }
 
         let mut share_rows = div().flex().flex_col().gap_2();
@@ -1611,7 +1670,8 @@ impl CloudTv {
                             .gap_1()
                             .child(div().text_sm().text_color(rgb(TEXT)).child(note_display))
                             .child(div().text_xs().text_color(rgb(MUTED)).child(format!(
-                                "{password_label} · {} · {}",
+                                "{} · {password_label} · {} · {}",
+                                if share.provider.eq_ignore_ascii_case("baidu") { "百度" } else { "夸克" },
                                 if share.source.is_empty() { "未知来源" } else { share.source.as_str() },
                                 share.url
                             ))),
