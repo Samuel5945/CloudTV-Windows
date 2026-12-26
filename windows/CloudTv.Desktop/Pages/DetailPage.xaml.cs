@@ -25,7 +25,6 @@ public sealed partial class DetailPage : Page
     private int _cloudShareGeneration;
     private CancellationTokenSource? _cloudFilesCts;
     private int _cloudFilesGeneration;
-    private CancellationTokenSource? _uzAioCts;
     private bool _loadingSourceOrder;
 
     public DetailPage()
@@ -94,9 +93,6 @@ public sealed partial class DetailPage : Page
         _cloudFilesCts?.Cancel();
         _cloudFilesCts?.Dispose();
         _cloudFilesCts = null;
-        _uzAioCts?.Cancel();
-        _uzAioCts?.Dispose();
-        _uzAioCts = null;
         _noticeTimer?.Stop();
     }
 
@@ -497,7 +493,7 @@ public sealed partial class DetailPage : Page
         CloudShareFilesLoading.Visibility = Visibility.Collapsed;
         CloudShareFilesPanel.Visibility = Visibility.Collapsed;
         CloudShareFilesRepeater.ItemsSource = null;
-        CloudShareStatusText.Text = "正在搜索网盘分享并聚合 uzVideo 源，首次可能需要十余秒…";
+        CloudShareStatusText.Text = "正在搜索网盘分享，首次可能需要十余秒…";
 
         try
         {
@@ -507,39 +503,10 @@ public sealed partial class DetailPage : Page
                 return;
             }
 
-            CloudShareStatusText.Text = $"PanSou 返回 {shares.Count} 条，正在聚合 uzVideo 源（欧歌）…";
-            IReadOnlyList<CloudShare> uzShares = [];
-            try
-            {
-                uzShares = await UzAioSearchService.SearchAsync(_item.Title, cts.Token);
-            }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                App.Log("UzAio aggregate failed: " + ex.Message);
-            }
-
-            if (generation != _cloudShareGeneration)
-            {
-                return;
-            }
-
-            var seen = new HashSet<string>(shares.Select(share => share.Url), StringComparer.OrdinalIgnoreCase);
-            foreach (var share in uzShares)
-            {
-                if (seen.Add(share.Url))
-                {
-                    shares.Add(share);
-                }
-            }
-
             CloudShareRepeater.ItemsSource = shares;
             CloudShareMessage.Text = shares.Count == 0
                 ? "没有找到已开启网盘中的公开分享链接。可以稍后重试，或在设置中开启更多网盘。"
-                : $"聚合找到 {shares.Count} 条分享（PanSou + uzVideo 欧歌）；点「播放」会自动转存并播放。";
+                : $"找到 {shares.Count} 条分享（PanSou）；点「播放」会自动转存并播放。";
             CloudShareMessage.Visibility = Visibility.Visible;
         }
         catch (OperationCanceledException)
