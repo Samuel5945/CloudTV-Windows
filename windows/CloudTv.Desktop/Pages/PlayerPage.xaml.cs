@@ -874,8 +874,7 @@ public sealed partial class PlayerPage : Page
 
             var subtitles = await OnlineSubtitleService.SearchAsync(
                 media, _request.Season, _request.Episode);
-            var best = subtitles.FirstOrDefault(subtitle => subtitle.LanguageLabel == "中文") ??
-                       subtitles.FirstOrDefault();
+            var best = PickBestOnlineSubtitle(subtitles, _request?.Source.FileName);
             if (best is null)
             {
                 return;
@@ -1027,6 +1026,43 @@ public sealed partial class PlayerPage : Page
         }
 
         return false;
+    }
+
+    private static OnlineSubtitle? PickBestOnlineSubtitle(
+        IReadOnlyList<OnlineSubtitle> subtitles, string? videoFileName)
+    {
+        if (subtitles.Count == 0)
+        {
+            return null;
+        }
+
+        var chinese = subtitles.Where(subtitle => subtitle.LanguageLabel == "中文").ToList();
+        var pool = chinese.Count > 0 ? chinese : subtitles.ToList();
+        var videoTokens = ReleaseTokens(videoFileName);
+        if (videoTokens.Count == 0 || pool.Count == 1)
+        {
+            return pool[0];
+        }
+
+        return pool
+            .OrderByDescending(subtitle => ReleaseTokens(subtitle.ReleaseName + " " + subtitle.FileName)
+                .Count(videoTokens.Contains))
+            .First();
+    }
+
+    private static HashSet<string> ReleaseTokens(string? text)
+    {
+        var tokens = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var token in (text ?? string.Empty).Split(
+                     ['.', ' ', '_', '-', '[', ']', '(', ')', '{', '}'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (token.Length >= 3)
+            {
+                tokens.Add(token);
+            }
+        }
+
+        return tokens;
     }
 
     private static async Task<(double Ratio, double VideoFps)> ApplySubtitleFpsAlignmentAsync(
@@ -1254,8 +1290,7 @@ public sealed partial class PlayerPage : Page
 
     internal async Task<bool> ApplyFirstOnlineSubtitleForSmokeAsync()
     {
-        var subtitle = _onlineSubtitles.FirstOrDefault(item => item.LanguageLabel == "中文") ??
-                       _onlineSubtitles.FirstOrDefault();
+        var subtitle = PickBestOnlineSubtitle(_onlineSubtitles, _request?.Source.FileName);
         var mpv = _mpv;
         if (subtitle is null || mpv is null)
         {

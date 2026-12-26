@@ -1,7 +1,7 @@
 {
   "app": "CloudTV for Windows 0.7.0",
-  "startedAt": "2026-12-26T10:03:48.4346513+08:00",
-  "completedAt": "2026-12-26T10:07:10.0202908+08:00",
+  "startedAt": "2026-12-26T10:08:02.0850385+08:00",
+  "completedAt": "2026-12-26T10:11:11.8858572+08:00",
   "catalog": {
     "items": 15,
     "movies": 11,
@@ -52,7 +52,7 @@
     {
       "Name": "片源默认按做种数从高到低排序",
       "Pass": true,
-      "Detail": "top=1156 · Interstellar (2014) (2014) 1080p BrRip x264 - YIFY"
+      "Detail": "top=1094 · Interstellar (2014) (2014) 1080p BrRip x264 - YIFY"
     },
     {
       "Name": "收藏《星际穿越》并持久化",
@@ -67,7 +67,7 @@
     {
       "Name": "PanSou 网盘分享搜索返回公开分享链接",
       "Pass": true,
-      "Detail": "count=8, providers=[quark,baidu]"
+      "Detail": "count=5, providers=[quark]"
     },
     {
       "Name": "夸克网盘分享可匿名解析出真实视频文件",
@@ -92,7 +92,7 @@
     {
       "Name": "Sintel 真实磁力片源通过 mpv 播出首帧",
       "Pass": true,
-      "Detail": "playing pos=0.2s duration=888.0s · attempts=2"
+      "Detail": "playing pos=0.1s duration=888.0s · attempts=2"
     },
     {
       "Name": "自动匹配中文字幕已加载",
@@ -142,7 +142,7 @@
     {
       "Name": "mpv 返回有效时长与播放进度",
       "Pass": true,
-      "Detail": "position=3.5s duration=888.0s"
+      "Detail": "position=5.2s duration=888.0s"
     },
     {
       "Name": "真实播放写入历史记录",
@@ -152,12 +152,12 @@
     {
       "Name": "播放进度写入历史记录",
       "Pass": true,
-      "Detail": "position=3.1s duration=888.0s"
+      "Detail": "position=5.2s duration=888.0s"
     },
     {
       "Name": "缓存清理可用",
       "Pass": true,
-      "Detail": "before=1281562, after=0"
+      "Detail": "before=1502749, after=0"
     },
     {
       "Name": "设置开关写入本机偏好",
@@ -200,7 +200,7 @@
     "20-settings-more.png",
     "21-home-personalized.png"
   ],
-  "player": "playing pos=0.2s duration=888.0s",
+  "player": "playing pos=0.1s duration=888.0s",
   "error": null,
   "favorites": [
     "interstellar"
@@ -214,7 +214,7 @@
       "SizeText": "137 MB",
       "Season": 0,
       "Episode": 0,
-      "watchedAt": "2026-12-26T10:05:43.3387058+08:00"
+      "watchedAt": "2026-12-26T10:10:04.3495207+08:00"
     }
   ],
   "passed": true
