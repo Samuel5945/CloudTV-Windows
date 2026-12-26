@@ -30,6 +30,8 @@
 
 解压 `windows/dist/CloudTV-win-x64.zip`，双击 `CloudTv.exe`。这是 x64、自包含的 WinUI 3 应用，不需要另装 .NET；需要 Windows 10 1809 或更高版本。本次实际验证环境是 Windows 10 22H2（19045）x64。
 
+也可以运行 `windows/dist/CloudTV-Setup-0.7.0-x64.exe` 安装：向导里有「安装位置」页，可选任意当前用户有写权限的目录（默认 `%LOCALAPPDATA%\Programs\CloudTV`，无需管理员权限）；可勾选桌面 / 开始菜单快捷方式。卸载器在安装目录，也会登记到 Windows「应用和功能」。安装器未签名，SmartScreen 可能提示；卸载不会删除 `%LOCALAPPDATA%\CloudTV` 下的登录会话、收藏和历史。
+
 夸克 / 百度扫码登录窗口使用系统的 WebView2 Runtime（Windows 11 和大多数新版 Windows 10 已自带；本机为 159.0.4402.78）。
 
 第一次播放时会把内置的 `Assets/mpv/mpv-runtime.zip`（约 49 MB）解压到本机应用数据目录，并开始 P2P 下载。
@@ -42,6 +44,10 @@
 pwsh .\build.ps1
 # 产物：CloudTv.Desktop\bin\x64\Debug\net10.0-windows10.0.19041.0\win-x64\CloudTv.exe
 ```
+
+### 构建安装包
+
+需要 NSIS 3.x。在 `windows` 目录执行 `pwsh .\build-installer.ps1`：先发布到 `dist\CloudTv-win-x64`，再生成 `dist\CloudTV-Setup-<version>-x64.exe` 和 `.sha256`。`-SkipPublish` 可跳过发布直接复用现成目录。
 
 `build.ps1` 会依次查找 `CLOUDTV_DOTNET` 环境变量、`%USERPROFILE%\.dotnet10\dotnet.exe` 和 PATH 上的 `dotnet`。本机 SDK 在 `%USERPROFILE%\.dotnet10`。加 `-Configuration Release` 可构建 Release，`-Run` 会在构建后启动。
 
@@ -180,7 +186,7 @@ windows/
 | 在线字幕搜索（OpenSubtitles v3） | 已接：中文优先、下载并加载为外挂字幕 |
 | 自动匹配字幕 | 已接：播放开始后无中文字幕时自动搜索 OpenSubtitles 并加载一条中文字幕；在线字幕 FPS 与视频帧率相差 >1% 时自动用 sub-speed 缩放时间；波形对齐尚未实现，时间仍可用 ±0.1 秒手动微调 |
 | 云同步、多用户、远程控制 | 未做 |
-| 自动更新、签名安装包 | 未做（便携 zip） |
+| 安装包 | NSIS 安装器已做（`.exe`，可选安装位置、快捷方式、卸载）；未签名，自动更新未做 |
 
 几点真实世界的提醒：
 
