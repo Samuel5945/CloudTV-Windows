@@ -355,6 +355,14 @@ public static class SmokeRunner
                             "播放进度写入历史记录",
                             progressRecord is not null && progressRecord.PositionSeconds > 0.5 && progressRecord.DurationSeconds > 0,
                             $"position={progressRecord?.PositionSeconds:0.0}s duration={progressRecord?.DurationSeconds:0.0}s"));
+                        var fullScreenEntered = player.ToggleFullScreenForSmoke();
+                        await Task.Delay(350);
+                        checks.Add(new Check(
+                            "播放器可进入全屏",
+                            fullScreenEntered && player.IsFullScreenForSmoke,
+                            $"fullScreen={fullScreenEntered && player.IsFullScreenForSmoke}"));
+                        player.ToggleFullScreenForSmoke();
+                        await Task.Delay(350);
                     }
                 }
             }

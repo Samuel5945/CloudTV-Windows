@@ -179,6 +179,21 @@
                         </Flyout>
                     </Button.Flyout>
                 </Button>
+                <Button
+                    x:Name="FullScreenButton"
+                    Width="36"
+                    Height="36"
+                    Padding="0"
+                    CornerRadius="18"
+                    Style="{StaticResource SecondaryButtonStyle}"
+                    Click="FullScreenButton_Click"
+                    AutomationProperties.Name="全屏"
+                    ToolTipService.ToolTip="全屏 / 退出全屏">
+                    <FontIcon
+                        FontFamily="Segoe MDL2 Assets"
+                        Glyph="&#xE740;"
+                        FontSize="13" />
+                </Button>
                 <Border
                     VerticalAlignment="Center"
                     Background="{StaticResource AccentSoftBrush}"

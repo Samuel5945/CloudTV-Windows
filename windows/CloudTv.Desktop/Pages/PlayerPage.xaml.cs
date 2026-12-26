@@ -34,6 +34,7 @@ public sealed partial class PlayerPage : Page
     private bool _autoSubtitleTried;
     private bool _autoSubtitleLoaded;
     private DateTime _lastProgressSavedAt = DateTime.MinValue;
+    private bool _isFullScreen;
     private double _subtitleDelay;
     private IReadOnlyList<OnlineSubtitle> _onlineSubtitles = [];
 
@@ -63,6 +64,7 @@ public sealed partial class PlayerPage : Page
         try { _playCts?.Cancel(); } catch { }
         _playCts = null;
         _ = StopCurrentAsync();
+        SetFullScreen(false);
     }
 
     private void BindRequest(PlaybackStartRequest request)
@@ -1144,6 +1146,40 @@ public sealed partial class PlayerPage : Page
     }
 
     private void Back_Click(object sender, RoutedEventArgs e) => App.Shell.GoBack("home");
+
+    private void FullScreenButton_Click(object sender, RoutedEventArgs e) => SetFullScreen(!_isFullScreen);
+
+    private void SetFullScreen(bool fullScreen)
+    {
+        if (fullScreen == _isFullScreen)
+        {
+            return;
+        }
+
+        try
+        {
+            App.Shell.AppWindow.SetPresenter(
+                fullScreen
+                    ? Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen
+                    : Microsoft.UI.Windowing.AppWindowPresenterKind.Overlapped);
+            _isFullScreen = fullScreen;
+            ToolTipService.SetToolTip(FullScreenButton, fullScreen ? "退出全屏" : "全屏");
+        }
+        catch (Exception ex)
+        {
+            App.Log("Fullscreen toggle failed: " + ex.Message);
+        }
+    }
+
+    internal bool ToggleFullScreenForSmoke() => SetFullScreenAndGetState(!_isFullScreen);
+
+    private bool SetFullScreenAndGetState(bool fullScreen)
+    {
+        SetFullScreen(fullScreen);
+        return _isFullScreen;
+    }
+
+    internal bool IsFullScreenForSmoke => _isFullScreen;
 
     private void ChooseSource_Click(object sender, RoutedEventArgs e)
     {

@@ -1,7 +1,7 @@
 {
   "app": "CloudTV for Windows 0.7.0",
-  "startedAt": "2026-12-26T10:08:02.0850385+08:00",
-  "completedAt": "2026-12-26T10:11:11.8858572+08:00",
+  "startedAt": "2026-12-26T10:12:17.1470077+08:00",
+  "completedAt": "2026-12-26T10:15:26.0195663+08:00",
   "catalog": {
     "items": 15,
     "movies": 11,
@@ -67,7 +67,7 @@
     {
       "Name": "PanSou 网盘分享搜索返回公开分享链接",
       "Pass": true,
-      "Detail": "count=5, providers=[quark]"
+      "Detail": "count=8, providers=[quark,baidu]"
     },
     {
       "Name": "夸克网盘分享可匿名解析出真实视频文件",
@@ -92,7 +92,7 @@
     {
       "Name": "Sintel 真实磁力片源通过 mpv 播出首帧",
       "Pass": true,
-      "Detail": "playing pos=0.1s duration=888.0s · attempts=2"
+      "Detail": "playing pos=0.4s duration=889.1s · attempts=1"
     },
     {
       "Name": "自动匹配中文字幕已加载",
@@ -102,7 +102,7 @@
     {
       "Name": "外挂字幕已加载并选中",
       "Pass": true,
-      "Detail": "tracks=2, selected=True, added=True"
+      "Detail": "tracks=13, selected=True, added=True"
     },
     {
       "Name": "音轨列表可读取",
@@ -142,7 +142,7 @@
     {
       "Name": "mpv 返回有效时长与播放进度",
       "Pass": true,
-      "Detail": "position=5.2s duration=888.0s"
+      "Detail": "position=9.1s duration=889.1s"
     },
     {
       "Name": "真实播放写入历史记录",
@@ -152,12 +152,17 @@
     {
       "Name": "播放进度写入历史记录",
       "Pass": true,
-      "Detail": "position=5.2s duration=888.0s"
+      "Detail": "position=8.5s duration=889.1s"
+    },
+    {
+      "Name": "播放器可进入全屏",
+      "Pass": true,
+      "Detail": "fullScreen=True"
     },
     {
       "Name": "缓存清理可用",
       "Pass": true,
-      "Detail": "before=1502749, after=0"
+      "Detail": "before=578825754, after=0"
     },
     {
       "Name": "设置开关写入本机偏好",
@@ -172,7 +177,7 @@
     {
       "Name": "关闭夸克网盘分享后不再返回夸克链接",
       "Pass": true,
-      "Detail": "count=0, providers=[]"
+      "Detail": "count=3, providers=[baidu]"
     }
   ],
   "screenshots": [
@@ -200,7 +205,7 @@
     "20-settings-more.png",
     "21-home-personalized.png"
   ],
-  "player": "playing pos=0.1s duration=888.0s",
+  "player": "playing pos=0.4s duration=889.1s",
   "error": null,
   "favorites": [
     "interstellar"
@@ -208,13 +213,13 @@
   "history": [
     {
       "MediaId": "tt1727587",
-      "SourceId": "a779fa758f2229586eebc2e5960eb32fe5659596",
-      "SourceLabel": "720P H.264 · 137 MB",
+      "SourceId": "43f4001de4ab25d521c63684e2b69804193ed9d9",
+      "SourceLabel": "1080P · 557 MB",
       "ProviderName": "免费磁力",
-      "SizeText": "137 MB",
+      "SizeText": "557 MB",
       "Season": 0,
       "Episode": 0,
-      "watchedAt": "2026-12-26T10:10:04.3495207+08:00"
+      "watchedAt": "2026-12-26T10:13:31.1724733+08:00"
     }
   ],
   "passed": true
