@@ -6,6 +6,7 @@ pub mod models;
 pub mod player;
 pub mod sources;
 pub mod state;
+pub mod subtitles;
 pub mod text_input;
 pub mod tmdb;
 pub mod torrent;

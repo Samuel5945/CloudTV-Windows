@@ -98,6 +98,8 @@ enum PlayerCommand {
     TogglePause,
     SeekRelative(f64),
     SeekAbsolute(f64),
+    AddSubtitle(String),
+    SetSubtitleDelay(f64),
     Stop,
 }
 
@@ -241,6 +243,18 @@ impl PlayerHandle {
     pub fn seek_absolute(&self, seconds: f64) {
         if let Some(sender) = &self.inner.sender {
             let _ = sender.send(PlayerCommand::SeekAbsolute(seconds));
+        }
+    }
+
+    pub fn add_subtitle(&self, path: &Path) {
+        if let Some(sender) = &self.inner.sender {
+            let _ = sender.send(PlayerCommand::AddSubtitle(path.to_string_lossy().to_string()));
+        }
+    }
+
+    pub fn set_subtitle_delay(&self, seconds: f64) {
+        if let Some(sender) = &self.inner.sender {
+            let _ = sender.send(PlayerCommand::SetSubtitleDelay(seconds));
         }
     }
 
@@ -551,6 +565,24 @@ fn handle_command(
                 reader,
                 next_id,
                 json!(["seek", seconds, "absolute"]),
+            );
+            Ok(true)
+        }
+        PlayerCommand::AddSubtitle(path) => {
+            let _ = request(
+                writer,
+                reader,
+                next_id,
+                json!(["sub-add", path, "select"]),
+            );
+            Ok(true)
+        }
+        PlayerCommand::SetSubtitleDelay(seconds) => {
+            let _ = request(
+                writer,
+                reader,
+                next_id,
+                json!(["set_property", "sub-delay", seconds]),
             );
             Ok(true)
         }

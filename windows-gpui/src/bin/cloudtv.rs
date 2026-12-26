@@ -8,6 +8,7 @@ use cloudtv_next::models::{HistoryRecord, MediaItem, SourceCandidate};
 use cloudtv_next::player::{self, PlayerHandle};
 use cloudtv_next::sources;
 use cloudtv_next::state::{default_data_root, StateStore};
+use cloudtv_next::subtitles::{self, OnlineSubtitle};
 use cloudtv_next::text_input::{self, TextInput};
 use cloudtv_next::tmdb;
 use cloudtv_next::torrent::TorrentPlayback;
@@ -97,6 +98,11 @@ struct CloudTv {
     last_saved_position: f64,
     player_resumed_from: Option<f64>,
     poster_paths: HashMap<String, PathBuf>,
+    subtitle_results: Vec<OnlineSubtitle>,
+    subtitle_loading: bool,
+    subtitle_error: Option<String>,
+    subtitle_message: Option<String>,
+    subtitle_delay: f64,
 }
 
 impl CloudTv {
@@ -153,6 +159,11 @@ impl CloudTv {
             last_saved_position: 0.0,
             player_resumed_from: None,
             poster_paths: HashMap::new(),
+            subtitle_results: Vec::new(),
+            subtitle_loading: false,
+            subtitle_error: None,
+            subtitle_message: None,
+            subtitle_delay: 0.0,
         };
         app.load_discover(cx);
         app
@@ -655,7 +666,7 @@ impl CloudTv {
                                             this.player_title = file_name.clone();
                                             this.player_error = None;
                                             this.page = Page::Player;
-                                            this.begin_playback("夸克网盘自有文件", "夸克网盘");
+                                            this.begin_playback("夸克网盘自有文件", "夸克网盘", cx);
                                             this.spawn_player_ticker(cx);
                                         }
                                         Err(error) => {
@@ -687,7 +698,96 @@ impl CloudTv {
         .detach();
     }
 
-    fn begin_playback(&mut self, source_label: &str, provider_name: &str) {
+    fn load_subtitles(&mut self, cx: &mut Context<Self>) {
+        let Some(item) = self.selected.clone() else {
+            self.subtitle_error = Some("当前播放没有关联的影片信息，无法搜索在线字幕。".to_string());
+            cx.notify();
+            return;
+        };
+        if !item.imdb_id.trim().to_ascii_lowercase().starts_with("tt") {
+            self.subtitle_error = Some("当前影片缺少 IMDb ID，无法搜索在线字幕。".to_string());
+            cx.notify();
+            return;
+        };
+        let season = self.playback_season;
+        let episode = self.playback_episode;
+        self.subtitle_loading = true;
+        self.subtitle_error = None;
+        self.subtitle_message = None;
+        cx.notify();
+        let task = cx.background_spawn(async move { subtitles::search(&item, season, episode) });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.subtitle_loading = false;
+                match result {
+                    Ok(results) => {
+                        this.subtitle_results = results;
+                        this.subtitle_error = None;
+                    }
+                    Err(error) => {
+                        this.subtitle_results.clear();
+                        this.subtitle_error = Some(format!("字幕搜索失败：{error:#}"));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn apply_subtitle(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(subtitle) = self.subtitle_results.get(index).cloned() else {
+            return;
+        };
+        let data_root = self.store.root.clone();
+        self.subtitle_error = None;
+        self.subtitle_message = Some(format!("正在下载字幕：{}", subtitle.display_text()));
+        cx.notify();
+        let task = cx.background_spawn(async move { subtitles::download(&subtitle, &data_root) });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                match result {
+                    Ok(path) => {
+                        let name = path
+                            .file_name()
+                            .map(|name| name.to_string_lossy().to_string())
+                            .unwrap_or_else(|| "字幕".to_string());
+                        if let Some(player) = &this.player {
+                            player.add_subtitle(&path);
+                            this.subtitle_message = Some(format!("已加载字幕：{name}"));
+                            this.subtitle_error = None;
+                        } else {
+                            this.subtitle_message = None;
+                            this.subtitle_error = Some("字幕已下载，但播放器已关闭。".to_string());
+                        }
+                    }
+                    Err(error) => {
+                        this.subtitle_message = None;
+                        this.subtitle_error = Some(format!("下载字幕失败：{error:#}"));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn adjust_subtitle_delay(&mut self, delta: f64, cx: &mut Context<Self>) {
+        self.subtitle_delay = ((self.subtitle_delay + delta) * 10.0).round() / 10.0;
+        if let Some(player) = &self.player {
+            player.set_subtitle_delay(self.subtitle_delay);
+        }
+        cx.notify();
+    }
+
+    fn begin_playback(
+        &mut self,
+        source_label: &str,
+        provider_name: &str,
+        cx: &mut Context<Self>,
+    ) {
         let media_id = if let Some(item) = &self.selected {
             item.id.clone()
         } else {
@@ -730,6 +830,18 @@ impl CloudTv {
             if let Some(player) = &self.player {
                 player.seek_absolute(position);
             }
+        }
+        self.subtitle_results.clear();
+        self.subtitle_loading = false;
+        self.subtitle_error = None;
+        self.subtitle_message = None;
+        self.subtitle_delay = 0.0;
+        if self
+            .selected
+            .as_ref()
+            .is_some_and(|item| item.imdb_id.trim().to_ascii_lowercase().starts_with("tt"))
+        {
+            self.load_subtitles(cx);
         }
     }
 
@@ -783,7 +895,7 @@ impl CloudTv {
                 self.player = Some(handle);
                 self.player_title = title.to_string();
                 self.page = Page::Player;
-                self.begin_playback("本地文件", "本地");
+                self.begin_playback("本地文件", "本地", cx);
                 self.spawn_player_ticker(cx);
             }
             Err(error) => {
@@ -928,7 +1040,7 @@ impl CloudTv {
                                         ) {
                                             Ok(handle) => {
                                                 this.player = Some(handle);
-                                                this.begin_playback("磁力兜底", "免费磁力");
+                                                this.begin_playback("磁力兜底", "免费磁力", cx);
                                                 this.spawn_player_ticker(cx);
                                             }
                                             Err(error) => {
@@ -1202,7 +1314,7 @@ impl CloudTv {
         self.player_title = file_name;
         self.player_error = None;
         self.page = Page::Player;
-        self.begin_playback("夸克云分享", "夸克云分享");
+        self.begin_playback("夸克云分享", "夸克云分享", cx);
         self.spawn_player_ticker(cx);
         Ok(())
     }
@@ -2162,6 +2274,116 @@ impl CloudTv {
                     .child(format!("已从 {} 继续播放", format_clock(position))),
             );
         }
+        let mut subtitle_panel = div()
+            .rounded_lg()
+            .bg(rgb(PANEL))
+            .p_3()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(div().text_xs().text_color(rgb(TEXT)).child("在线字幕 · OpenSubtitles"))
+                    .child(
+                        div()
+                            .id("subtitle-search")
+                            .px_2()
+                            .py_1()
+                            .rounded_md()
+                            .bg(rgb(ACCENT_BG))
+                            .text_xs()
+                            .text_color(rgb(ACCENT))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.load_subtitles(cx)))
+                            .child("搜索字幕"),
+                    )
+                    .child(
+                        div()
+                            .id("subtitle-delay-minus")
+                            .px_2()
+                            .py_1()
+                            .rounded_md()
+                            .bg(rgb(PANEL_HOVER))
+                            .text_xs()
+                            .text_color(rgb(TEXT))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                this.adjust_subtitle_delay(-0.2, cx)
+                            }))
+                            .child("字幕 −0.2s"),
+                    )
+                    .child(div().text_xs().text_color(rgb(MUTED)).child(format!(
+                        "延迟 {:+.1}s",
+                        self.subtitle_delay
+                    )))
+                    .child(
+                        div()
+                            .id("subtitle-delay-plus")
+                            .px_2()
+                            .py_1()
+                            .rounded_md()
+                            .bg(rgb(PANEL_HOVER))
+                            .text_xs()
+                            .text_color(rgb(TEXT))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                this.adjust_subtitle_delay(0.2, cx)
+                            }))
+                            .child("字幕 +0.2s"),
+                    ),
+            );
+        if self.subtitle_loading {
+            subtitle_panel = subtitle_panel
+                .child(div().text_xs().text_color(rgb(MUTED)).child("正在搜索在线字幕…"));
+        }
+        if let Some(error) = &self.subtitle_error {
+            subtitle_panel = subtitle_panel
+                .child(div().text_xs().text_color(rgb(0xffc0cc)).child(error.clone()));
+        }
+        if let Some(message) = &self.subtitle_message {
+            subtitle_panel = subtitle_panel
+                .child(div().text_xs().text_color(rgb(ACCENT)).child(message.clone()));
+        }
+        let mut subtitle_rows = div().flex().flex_col().gap_1();
+        for (index, subtitle) in self.subtitle_results.iter().take(3).enumerate() {
+            let mut label = subtitle.display_text();
+            if label.chars().count() > 90 {
+                label = format!("{}…", label.chars().take(90).collect::<String>());
+            }
+            subtitle_rows = subtitle_rows.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(div().text_xs().text_color(rgb(MUTED)).child(label))
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("subtitle-apply-{index}")))
+                            .px_2()
+                            .py_1()
+                            .rounded_md()
+                            .bg(rgb(PANEL_HOVER))
+                            .text_xs()
+                            .text_color(rgb(TEXT))
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                this.apply_subtitle(index, cx)
+                            }))
+                            .child("加载"),
+                    ),
+            );
+        }
+        if self.subtitle_results.len() > 3 {
+            subtitle_rows = subtitle_rows.child(div().text_xs().text_color(rgb(FAINT)).child(format!(
+                "还有 {} 条在线字幕结果",
+                self.subtitle_results.len() - 3
+            )));
+        }
+        root = root.child(subtitle_panel.child(subtitle_rows));
         root.into_any_element()
     }
 }

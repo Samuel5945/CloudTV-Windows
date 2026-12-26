@@ -155,3 +155,10 @@ cargo run --manifest-path .\windows-gpui\Cargo.toml --bin cloudtv-next
 - 下载不阻塞界面；首批 36 张海报已实测显示（`docs/rewrite-posters.png`）。卡片从纯色块变成真实海报后，发现页/搜索结果页的观感明显更接近成品。
 
 ![CloudTV Next 发现页真实海报](docs/rewrite-posters.png)
+
+### 在线字幕（OpenSubtitles，已接）
+
+- 新增 `src/subtitles.rs`（移植 C# `OnlineSubtitleService`）：按 IMDb ID 向 Stremio OpenSubtitles v3 addon 查字幕（剧集自动拼 `SxxExx`），中文/English 优先排序，最多 40 条；下载到 `<数据目录>/subtitles/{id}.{srt|ass|ssa|vtt}` 并复用缓存。
+- 播放页底部新增「在线字幕 · OpenSubtitles」面板：选中影片带 IMDb ID 时自动搜索；也可以点「搜索字幕」，显示前 3 条和「加载」按钮；加载走 mpv IPC `sub-add <path> select`，`字幕 −0.2s` / `+0.2s` 通过 `sub-delay` 调字幕延迟并显示当前值。
+- 网络实测：TT0816692 返回 40 条字幕，前三条均为中文；下载首条得到 154,330 字节的 `.srt`。播放页面板已通过 `--play` 本地播放烟测渲染正常。
+- 还没做的：尚未在真实播放中点击「加载」确认画面字幕（`sub-add`/`sub-delay` IPC 命令已实现并通过编译）；自动字幕对齐（C# 的 SubtitleAlignmentService）未移植。
