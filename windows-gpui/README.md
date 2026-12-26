@@ -172,3 +172,10 @@ cargo run --manifest-path .\windows-gpui\Cargo.toml --bin cloudtv-next
 - 仍未接：百度**分享**搜索/解析/转存（目前只有百度自有文件播放）。
 
 ![CloudTV Next 百度网盘自有文件播放](docs/rewrite-baidu-player.png)
+
+### 安装包（CloudTV Next 独立安装器）
+
+- 新增 `installer/CloudTVNext.nsi` 和 `package.ps1`：`package.ps1` 构建 release `cloudtv-next.exe`，把 mpv 运行时（`mpv.exe`、`d3dcompiler_43.dll` 和许可证）放到 `mpv\`，附带 README/LICENSE，再用 NSIS 3 打包。
+- 输出：`windows-gpui/dist/CloudTVNext-Setup-0.1.0-x64.exe`（约 43 MB，SHA-256 在 `.sha256` 文件里）；默认安装到 `%LOCALAPPDATA%\Programs\CloudTV Next`，快捷方式和卸载登记使用 `CloudTV Next` / `CloudTVNext`，**不会覆盖或卸载旧版 CloudTV**。卸载保留 `%LOCALAPPDATA%\CloudTV`（与旧版共用的状态、DPAPI 会话和缓存）。
+- 实测（静默安装到 `.tvcloud-build\cloudtv-next-install-test`）：文件与 `.cloudtv-next-install` 标记齐全，安装后的 `cloudtv-next.exe` 能启动且标题为 CloudTV Next；它用同目录下的 `mpv\mpv.exe` 播放了 Sintel 预告片；静默卸载后安装目录被删除。注意：本测试环境里卸载登记/桌面快捷方式没有观察到（与旧版安装器曾记录的 NSIS 登记限制一致），脚本里已写入这些步骤。
+- 重新生成：`pwsh .\windows-gpui\package.ps1`（加 `-SkipBuild` 可复用 release 构建；用 `-SkipInstaller` 只暂存目录）。
