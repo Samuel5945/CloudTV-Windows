@@ -1,7 +1,7 @@
 {
   "app": "CloudTV for Windows 0.7.0",
-  "startedAt": "2026-12-26T18:21:07.9559448+08:00",
-  "completedAt": "2026-12-26T18:24:48.0723629+08:00",
+  "startedAt": "2026-12-26T18:32:01.1084053+08:00",
+  "completedAt": "2026-12-26T18:35:51.8038323+08:00",
   "catalog": {
     "items": 15,
     "movies": 11,
@@ -97,7 +97,7 @@
     {
       "Name": "Sintel 真实磁力片源通过 mpv 播出首帧",
       "Pass": true,
-      "Detail": "playing pos=0.2s duration=889.1s · attempts=1"
+      "Detail": "playing pos=0.0s duration=889.1s · attempts=1"
     },
     {
       "Name": "自动匹配中文字幕已加载",
@@ -147,7 +147,7 @@
     {
       "Name": "mpv 返回有效时长与播放进度",
       "Pass": true,
-      "Detail": "position=10.4s duration=889.1s"
+      "Detail": "position=9.2s duration=889.1s"
     },
     {
       "Name": "真实播放写入历史记录",
@@ -157,7 +157,7 @@
     {
       "Name": "播放进度写入历史记录",
       "Pass": true,
-      "Detail": "position=8.3s duration=889.1s"
+      "Detail": "position=8.2s duration=889.1s"
     },
     {
       "Name": "播放器可进入全屏",
@@ -172,7 +172,7 @@
     {
       "Name": "缓存清理可用",
       "Pass": true,
-      "Detail": "before=585101475, after=0"
+      "Detail": "before=585642147, after=0"
     },
     {
       "Name": "设置开关写入本机偏好",
@@ -215,7 +215,7 @@
     "20-settings-more.png",
     "21-home-personalized.png"
   ],
-  "player": "playing pos=0.2s duration=889.1s",
+  "player": "playing pos=0.0s duration=889.1s",
   "error": null,
   "favorites": [
     "interstellar"
@@ -229,7 +229,7 @@
       "SizeText": "557 MB",
       "Season": 0,
       "Episode": 0,
-      "watchedAt": "2026-12-26T18:22:12.2118110+08:00"
+      "watchedAt": "2026-12-26T18:33:08.9975552+08:00"
     }
   ],
   "passed": true

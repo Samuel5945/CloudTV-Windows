@@ -1250,13 +1250,12 @@ public sealed partial class PlayerPage : Page
             _isFullScreen = fullScreen;
             ToolTipService.SetToolTip(FullScreenButton, fullScreen ? "退出全屏" : "全屏");
             FullScreenButtonText.Text = fullScreen ? "退出全屏" : "全屏";
-            // Real fullscreen: drop the page margin and the header / transport /
-            // source rows so the video surface fills the whole display. Escape or
-            // F11 brings the controls back.
+            // Fullscreen keeps the player's own control rows (seek bar, play /
+            // pause, speed, volume, subtitle / audio pickers, exit-fullscreen
+            // button) — hiding them left no controls at all — while the app shell
+            // (sidebar + title strip) and page margin are collapsed by
+            // MainWindow.SetPlayerFullScreenChrome so the video gets the space.
             PlayerRoot.Margin = fullScreen ? new Thickness(0) : _normalRootMargin;
-            PlayerHeader.Visibility = fullScreen ? Visibility.Collapsed : Visibility.Visible;
-            SeekRow.Visibility = fullScreen ? Visibility.Collapsed : Visibility.Visible;
-            BottomInfoRow.Visibility = fullScreen ? Visibility.Collapsed : Visibility.Visible;
             App.Shell.SetPlayerFullScreenChrome(fullScreen);
         }
         catch (Exception ex)
@@ -1282,8 +1281,8 @@ public sealed partial class PlayerPage : Page
     internal bool IsFullScreenForSmoke => _isFullScreen;
 
     internal bool FullScreenLayoutForSmoke =>
-        _isFullScreen && PlayerHeader.Visibility == Visibility.Collapsed &&
-        SeekRow.Visibility == Visibility.Collapsed && BottomInfoRow.Visibility == Visibility.Collapsed &&
+        _isFullScreen && PlayerHeader.Visibility == Visibility.Visible &&
+        SeekRow.Visibility == Visibility.Visible && BottomInfoRow.Visibility == Visibility.Visible &&
         PlayerRoot.Margin == new Thickness(0);
 
     internal double VideoHostWidthForSmoke => VideoHost.ActualWidth;
