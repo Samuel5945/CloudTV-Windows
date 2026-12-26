@@ -727,6 +727,12 @@ public sealed partial class PlayerPage : Page
 
             await RefreshTracksAsync();
             OnlineSubtitleStatusText.Text = "已加载在线字幕：" + subtitle.DisplayText;
+            var fpsAlignment = await ApplySubtitleFpsAlignmentAsync(mpv, subtitle);
+            if (fpsAlignment.Ratio > 0)
+            {
+                OnlineSubtitleStatusText.Text +=
+                    $"；字幕 {subtitle.Fps:0.###} FPS / 视频 {fpsAlignment.VideoFps:0.###} FPS，已自动缩放字幕时间 ×{fpsAlignment.Ratio:0.####}";
+            }
         }
         catch (Exception ex)
         {
@@ -790,6 +796,12 @@ public sealed partial class PlayerPage : Page
                 OnlineSubtitleStatusText.Text = "已自动加载字幕：" + best.DisplayText;
                 OnlineSubtitleStatusText.Visibility = Visibility.Visible;
                 await RefreshTracksAsync();
+                var fpsAlignment = await ApplySubtitleFpsAlignmentAsync(mpv, best);
+                if (fpsAlignment.Ratio > 0)
+                {
+                    OnlineSubtitleStatusText.Text +=
+                        $"；字幕 {best.Fps:0.###} FPS / 视频 {fpsAlignment.VideoFps:0.###} FPS，已自动缩放字幕时间 ×{fpsAlignment.Ratio:0.####}";
+                }
                 App.Log("Auto subtitle loaded " + best.FileName);
             }
         }
@@ -923,6 +935,35 @@ public sealed partial class PlayerPage : Page
         }
 
         return false;
+    }
+
+    private static async Task<(double Ratio, double VideoFps)> ApplySubtitleFpsAlignmentAsync(
+        MpvPlaybackSession mpv, OnlineSubtitle subtitle)
+    {
+        if (subtitle.Fps <= 1)
+        {
+            return (0, 0);
+        }
+
+        var videoFps = await mpv.GetVideoFpsAsync();
+        if (videoFps <= 1 || videoFps > 240)
+        {
+            return (0, videoFps);
+        }
+
+        var ratio = subtitle.Fps / videoFps;
+        if (Math.Abs(ratio - 1) < 0.01 || ratio < 0.8 || ratio > 1.25)
+        {
+            return (0, videoFps);
+        }
+
+        var applied = await mpv.SetSubtitleSpeedAsync(ratio);
+        if (applied)
+        {
+            App.Log($"Subtitle FPS alignment: subtitle={subtitle.Fps:0.###} video={videoFps:0.###} ratio={ratio:0.####}");
+        }
+
+        return applied ? (ratio, videoFps) : (0, videoFps);
     }
 
     private bool TryGetVideoBounds(out int x, out int y, out int width, out int height)
@@ -1137,5 +1178,26 @@ public sealed partial class PlayerPage : Page
 
         var tracks = await mpv.GetTracksAsync();
         return tracks.Any(track => track.Type == "sub" && track.IsExternal && track.Selected);
+    }
+
+    internal async Task<bool> TestSubtitleFpsAlignmentForSmokeAsync()
+    {
+        var mpv = _mpv;
+        if (mpv is null)
+        {
+            return false;
+        }
+
+        var videoFps = await mpv.GetVideoFpsAsync();
+        if (videoFps <= 1)
+        {
+            return false;
+        }
+
+        var fake = new OnlineSubtitle { Id = "smoke", Url = "https://example.invalid/smoke.srt", Fps = videoFps * 0.96 };
+        var alignment = await ApplySubtitleFpsAlignmentAsync(mpv, fake);
+        var actual = await mpv.GetSubtitleSpeedAsync();
+        await mpv.SetSubtitleSpeedAsync(1);
+        return alignment.Ratio > 0 && Math.Abs(actual - alignment.Ratio) < 0.005;
     }
 }

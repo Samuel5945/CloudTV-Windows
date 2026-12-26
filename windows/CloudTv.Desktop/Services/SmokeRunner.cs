@@ -325,6 +325,11 @@ public static class SmokeRunner
                             "在线字幕可下载并加载到 mpv",
                             onlineApplied,
                             $"applied={onlineApplied}"));
+                        var fpsAlignmentOk = await player.TestSubtitleFpsAlignmentForSmokeAsync();
+                        checks.Add(new Check(
+                            "字幕 FPS 失配可自动缩放",
+                            fpsAlignmentOk,
+                            $"applied={fpsAlignmentOk}"));
                         var speedOk = await player.SetSpeedForSmokeAsync(1.5);
                         checks.Add(new Check(
                             "播放速度可调（1.5×）",

@@ -1,7 +1,7 @@
 {
   "app": "CloudTV for Windows 0.7.0",
-  "startedAt": "2026-12-26T06:07:52.4789399+08:00",
-  "completedAt": "2026-12-26T06:10:44.5765589+08:00",
+  "startedAt": "2026-12-26T09:37:22.5706188+08:00",
+  "completedAt": "2026-12-26T09:39:54.0237805+08:00",
   "catalog": {
     "items": 15,
     "movies": 11,
@@ -52,7 +52,7 @@
     {
       "Name": "片源默认按做种数从高到低排序",
       "Pass": true,
-      "Detail": "top=1365 · Interstellar (2014) (2014) 1080p BrRip x264 -YIFY"
+      "Detail": "top=1156 · Interstellar (2014) (2014) 1080p BrRip x264 - YIFY"
     },
     {
       "Name": "收藏《星际穿越》并持久化",
@@ -92,7 +92,7 @@
     {
       "Name": "Sintel 真实磁力片源通过 mpv 播出首帧",
       "Pass": true,
-      "Detail": "playing pos=0.0s duration=888.0s · attempts=2"
+      "Detail": "playing pos=0.0s duration=889.1s · attempts=1"
     },
     {
       "Name": "自动匹配中文字幕已加载",
@@ -102,7 +102,7 @@
     {
       "Name": "外挂字幕已加载并选中",
       "Pass": true,
-      "Detail": "tracks=2, selected=True, added=True"
+      "Detail": "tracks=13, selected=True, added=True"
     },
     {
       "Name": "音轨列表可读取",
@@ -125,6 +125,11 @@
       "Detail": "applied=True"
     },
     {
+      "Name": "字幕 FPS 失配可自动缩放",
+      "Pass": true,
+      "Detail": "applied=True"
+    },
+    {
       "Name": "播放速度可调（1.5×）",
       "Pass": true,
       "Detail": "speed=1.50"
@@ -137,7 +142,7 @@
     {
       "Name": "mpv 返回有效时长与播放进度",
       "Pass": true,
-      "Detail": "position=9.5s duration=888.0s"
+      "Detail": "position=10.1s duration=889.1s"
     },
     {
       "Name": "真实播放写入历史记录",
@@ -157,7 +162,7 @@
     {
       "Name": "关闭夸克网盘分享后不再返回夸克链接",
       "Pass": true,
-      "Detail": "count=0, providers=[]"
+      "Detail": "count=3, providers=[baidu]"
     }
   ],
   "screenshots": [
@@ -185,7 +190,7 @@
     "20-settings-more.png",
     "21-home-personalized.png"
   ],
-  "player": "playing pos=0.0s duration=888.0s",
+  "player": "playing pos=0.0s duration=889.1s",
   "error": null,
   "favorites": [
     "interstellar"
@@ -193,13 +198,13 @@
   "history": [
     {
       "MediaId": "tt1727587",
-      "SourceId": "a779fa758f2229586eebc2e5960eb32fe5659596",
-      "SourceLabel": "720P H.264 · 137 MB",
+      "SourceId": "43f4001de4ab25d521c63684e2b69804193ed9d9",
+      "SourceLabel": "1080P · 557 MB",
       "ProviderName": "免费磁力",
-      "SizeText": "137 MB",
+      "SizeText": "557 MB",
       "Season": 0,
       "Episode": 0,
-      "watchedAt": "2026-12-26T06:09:50.0190601+08:00"
+      "watchedAt": "2026-12-26T09:38:27.1234641+08:00"
     }
   ],
   "passed": true

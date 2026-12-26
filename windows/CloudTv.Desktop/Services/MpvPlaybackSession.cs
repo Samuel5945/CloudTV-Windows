@@ -295,6 +295,36 @@ public sealed class MpvPlaybackSession : IAsyncDisposable
     public async Task<bool> SetSpeedAsync(double speed) =>
         _ipc is not null && await _ipc.CommandAsync("set_property", "speed", Math.Round(speed, 2));
 
+    public async Task<double> GetVideoFpsAsync(CancellationToken token = default)
+    {
+        if (_ipc is null)
+        {
+            return 0;
+        }
+
+        try
+        {
+            var fps = await GetNumberAsync("container-fps", token) ?? 0;
+            if (fps <= 0)
+            {
+                fps = await GetNumberAsync("estimated-vf-fps", token) ?? 0;
+            }
+
+            return fps > 0 ? fps : 0;
+        }
+        catch
+        {
+            return 0;
+        }
+    }
+
+    public async Task<double> GetSubtitleSpeedAsync(CancellationToken token = default) =>
+        await GetNumberAsync("sub-speed", token) ?? 1;
+
+    public async Task<bool> SetSubtitleSpeedAsync(double factor) =>
+        _ipc is not null && factor > 0.1 && factor < 10 &&
+        await _ipc.CommandAsync("set_property", "sub-speed", Math.Round(factor, 5));
+
     public async Task<double> GetVolumeAsync(CancellationToken token = default) =>
         await GetNumberAsync("volume", token) ?? 100;
 
@@ -308,6 +338,7 @@ public sealed class MpvPlaybackSession : IAsyncDisposable
             return false;
         }
 
+        await _ipc.CommandAsync("set_property", "sub-speed", 1);
         return await _ipc.CommandAsync("sub-add", path, "select", title, language);
     }
 
