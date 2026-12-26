@@ -172,6 +172,16 @@ public partial class App : Application
             return;
         }
 
+        var alignVerifyIndex = Array.IndexOf(commandLine, "--subtitle-align-verify");
+        if (alignVerifyIndex >= 0 && alignVerifyIndex + 2 < commandLine.Length)
+        {
+            Shell = new MainWindow();
+            Shell.Activate();
+            Shell.Navigate("home");
+            _ = RunSubtitleAlignVerifyAsync(commandLine[alignVerifyIndex + 1], commandLine[alignVerifyIndex + 2]);
+            return;
+        }
+
         var cloudLoginIndex = Array.IndexOf(commandLine, "--cloud-login");
         if (cloudLoginIndex >= 0 && cloudLoginIndex + 1 < commandLine.Length)
         {
@@ -347,6 +357,24 @@ public partial class App : Application
         catch (Exception ex)
         {
             App.Log("UzAioVerify FAILED " + ex);
+        }
+        finally
+        {
+            Environment.Exit(0);
+        }
+    }
+
+    private static async Task RunSubtitleAlignVerifyAsync(string mediaPath, string subtitlePath)
+    {
+        try
+        {
+            App.Log("AlignVerify start");
+            var result = await SubtitleAlignmentService.AlignAsync(mediaPath, subtitlePath, 0, StorageRoot);
+            App.Log($"AlignVerify success={result.Success} shift={result.ShiftSeconds:0.00} confidence={result.Confidence:0.000} msg={result.Message}");
+        }
+        catch (Exception ex)
+        {
+            App.Log("AlignVerify FAILED " + ex);
         }
         finally
         {

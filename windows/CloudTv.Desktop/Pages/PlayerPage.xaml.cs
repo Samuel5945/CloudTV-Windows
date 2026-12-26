@@ -35,6 +35,9 @@ public sealed partial class PlayerPage : Page
     private bool _autoSubtitleLoaded;
     private DateTime _lastProgressSavedAt = DateTime.MinValue;
     private bool _isFullScreen;
+    private string? _currentMediaUrl;
+    private string? _subtitleFilePath;
+    private CancellationTokenSource? _alignCts;
     private double _subtitleDelay;
     private IReadOnlyList<OnlineSubtitle> _onlineSubtitles = [];
 
@@ -64,6 +67,8 @@ public sealed partial class PlayerPage : Page
         try { _playCts?.Cancel(); } catch { }
         _playCts = null;
         _ = StopCurrentAsync();
+        try { _alignCts?.Cancel(); } catch { }
+        _alignCts = null;
         SetFullScreen(false);
     }
 
@@ -97,6 +102,8 @@ public sealed partial class PlayerPage : Page
         _autoSubtitleLoaded = false;
         _lastProgressSavedAt = DateTime.MinValue;
         _subtitleDelay = 0;
+        _currentMediaUrl = null;
+        _subtitleFilePath = null;
 
         _updatingSlider = true;
         try
@@ -168,6 +175,7 @@ public sealed partial class PlayerPage : Page
             }
 
             _torrentSession = session;
+            _currentMediaUrl = session.Url;
             FileNameText.Text = Path.GetFileName(session.FileName);
             LoadingTitle.Text = "正在启动播放器…";
             LoadingDetail.Text = $"文件：{Path.GetFileName(session.FileName)}\n正在启动 mpv 并读取片源…";
@@ -281,6 +289,7 @@ public sealed partial class PlayerPage : Page
             LoadingDetail.Text = $"文件：{Path.GetFileName(fileName)}\n已通过本机 Range 中转读取{providerLabel}片源…";
         }
 
+        _currentMediaUrl = playbackUrl;
         var mpv = await MpvPlaybackSession.StartAsync(
             parent,
             x,
@@ -694,6 +703,81 @@ public sealed partial class PlayerPage : Page
     private async void SubtitleReset_Click(object sender, RoutedEventArgs e) =>
         await AdjustSubtitleDelayAsync(0, reset: true);
 
+    private async void AutoAlignSubtitle_Click(object sender, RoutedEventArgs e)
+    {
+        var mpv = _mpv;
+        var mediaUrl = _currentMediaUrl;
+        var subtitlePath = _subtitleFilePath;
+        var generation = _generation;
+        SubtitleAlignmentStatusText.Visibility = Visibility.Visible;
+        if (mpv is null || string.IsNullOrWhiteSpace(mediaUrl))
+        {
+            SubtitleAlignmentStatusText.Text = "当前没有可用于音频分析的片源。";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(subtitlePath) || !File.Exists(subtitlePath))
+        {
+            SubtitleAlignmentStatusText.Text = "请先加载外挂或在线字幕（内封字幕暂不支持音频对齐）。";
+            return;
+        }
+
+        var selectedSubtitle = (await mpv.GetTracksAsync())
+            .FirstOrDefault(track => track.Type == "sub" && track.Selected);
+        if (selectedSubtitle is not { IsExternal: true })
+        {
+            SubtitleAlignmentStatusText.Text = "请先在字幕列表里选中一个外挂或在线字幕；内封字幕暂不支持音频对齐。";
+            return;
+        }
+
+        try { _alignCts?.Cancel(); } catch { }
+        _alignCts?.Dispose();
+        _alignCts = new CancellationTokenSource();
+        var token = _alignCts.Token;
+        AutoAlignSubtitleButton.IsEnabled = false;
+        SubtitleAlignmentStatusText.Text = "正在分析音频与字幕（最多前 10 分钟）…";
+        try
+        {
+            var subtitleSpeed = await mpv.GetSubtitleSpeedAsync(token);
+            var result = await SubtitleAlignmentService.AlignAsync(
+                mediaUrl, subtitlePath, mpv.Duration, App.StorageRoot, subtitleSpeed, token);
+            if (generation != _generation || token.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (!result.Success)
+            {
+                SubtitleAlignmentStatusText.Text = "未应用自动对齐：" + result.Message;
+                return;
+            }
+
+            var target = Math.Clamp(Math.Round(result.ShiftSeconds, 2), -300, 300);
+            if (!await mpv.SetSubtitleDelayAsync(target))
+            {
+                SubtitleAlignmentStatusText.Text = "已算出偏移，但 mpv 未能应用字幕延迟。";
+                return;
+            }
+
+            _subtitleDelay = target;
+            UpdateSubtitleDelayText();
+            SubtitleAlignmentStatusText.Text = result.Message +
+                $"，已应用字幕延迟 {target:+0.00;-0.00;0.00} 秒。";
+            App.Log($"Subtitle aligned shift={target:0.00} confidence={result.Confidence:0.000}");
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            SubtitleAlignmentStatusText.Text = "自动对齐失败：" + ex.Message;
+        }
+        finally
+        {
+            AutoAlignSubtitleButton.IsEnabled = true;
+        }
+    }
+
     private async void AddSubtitleButton_Click(object sender, RoutedEventArgs e)
     {
         if (_mpv is null)
@@ -729,6 +813,7 @@ public sealed partial class PlayerPage : Page
                 return;
             }
 
+            _subtitleFilePath = file.Path;
             await RefreshTracksAsync();
         }
         catch (Exception ex)
@@ -819,6 +904,7 @@ public sealed partial class PlayerPage : Page
                 return;
             }
 
+            _subtitleFilePath = path;
             await RefreshTracksAsync();
             OnlineSubtitleStatusText.Text = "已加载在线字幕：" + subtitle.DisplayText;
             var fpsAlignment = await ApplySubtitleFpsAlignmentAsync(mpv, subtitle);
@@ -886,6 +972,7 @@ public sealed partial class PlayerPage : Page
             if (await mpv.AddSubtitleAsync(path, "自动匹配字幕", best.Language))
             {
                 _autoSubtitleLoaded = true;
+                _subtitleFilePath = path;
                 OnlineSubtitleStatusText.Text = "已自动加载字幕：" + best.DisplayText;
                 OnlineSubtitleStatusText.Visibility = Visibility.Visible;
                 await RefreshTracksAsync();
@@ -1241,6 +1328,7 @@ public sealed partial class PlayerPage : Page
             return false;
         }
 
+        _subtitleFilePath = path;
         var tracks = await mpv.GetTracksAsync();
         return tracks.Any(track => track.Type == "sub" && track.IsExternal && track.Selected);
     }
@@ -1339,6 +1427,7 @@ public sealed partial class PlayerPage : Page
             return false;
         }
 
+        _subtitleFilePath = path;
         var tracks = await mpv.GetTracksAsync();
         return tracks.Any(track => track.Type == "sub" && track.IsExternal && track.Selected);
     }

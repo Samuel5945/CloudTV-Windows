@@ -98,6 +98,19 @@
                                     FontSize="12"
                                     Foreground="{StaticResource TextSecondaryBrush}" />
                                 <Button
+                                    x:Name="AutoAlignSubtitleButton"
+                                    Content="自动对齐字幕（音频）"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    Padding="12,6,12,6"
+                                    FontSize="12.5"
+                                    Click="AutoAlignSubtitle_Click" />
+                                <TextBlock
+                                    x:Name="SubtitleAlignmentStatusText"
+                                    FontSize="11.5"
+                                    Foreground="{StaticResource TextTertiaryBrush}"
+                                    TextWrapping="Wrap"
+                                    Visibility="Collapsed" />
+                                <Button
                                     x:Name="AddSubtitleButton"
                                     Content="加载外挂字幕…"
                                     Style="{StaticResource SecondaryButtonStyle}"
