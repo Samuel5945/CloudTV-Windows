@@ -1,7 +1,7 @@
 {
   "app": "CloudTV for Windows 0.7.0",
-  "startedAt": "2026-12-26T09:59:56.2681521+08:00",
-  "completedAt": "2026-12-26T10:02:23.6773761+08:00",
+  "startedAt": "2026-12-26T10:03:48.4346513+08:00",
+  "completedAt": "2026-12-26T10:07:10.0202908+08:00",
   "catalog": {
     "items": 15,
     "movies": 11,
@@ -92,7 +92,7 @@
     {
       "Name": "Sintel 真实磁力片源通过 mpv 播出首帧",
       "Pass": true,
-      "Detail": "playing pos=0.0s duration=889.1s · attempts=1"
+      "Detail": "playing pos=0.2s duration=888.0s · attempts=2"
     },
     {
       "Name": "自动匹配中文字幕已加载",
@@ -102,7 +102,7 @@
     {
       "Name": "外挂字幕已加载并选中",
       "Pass": true,
-      "Detail": "tracks=13, selected=True, added=True"
+      "Detail": "tracks=2, selected=True, added=True"
     },
     {
       "Name": "音轨列表可读取",
@@ -142,7 +142,7 @@
     {
       "Name": "mpv 返回有效时长与播放进度",
       "Pass": true,
-      "Detail": "position=9.4s duration=889.1s"
+      "Detail": "position=3.5s duration=888.0s"
     },
     {
       "Name": "真实播放写入历史记录",
@@ -152,12 +152,12 @@
     {
       "Name": "播放进度写入历史记录",
       "Pass": true,
-      "Detail": "position=8.4s duration=889.1s"
+      "Detail": "position=3.1s duration=888.0s"
     },
     {
       "Name": "缓存清理可用",
       "Pass": true,
-      "Detail": "before=578825757, after=0"
+      "Detail": "before=1281562, after=0"
     },
     {
       "Name": "设置开关写入本机偏好",
@@ -200,7 +200,7 @@
     "20-settings-more.png",
     "21-home-personalized.png"
   ],
-  "player": "playing pos=0.0s duration=889.1s",
+  "player": "playing pos=0.2s duration=888.0s",
   "error": null,
   "favorites": [
     "interstellar"
@@ -208,13 +208,13 @@
   "history": [
     {
       "MediaId": "tt1727587",
-      "SourceId": "43f4001de4ab25d521c63684e2b69804193ed9d9",
-      "SourceLabel": "1080P · 557 MB",
+      "SourceId": "a779fa758f2229586eebc2e5960eb32fe5659596",
+      "SourceLabel": "720P H.264 · 137 MB",
       "ProviderName": "免费磁力",
-      "SizeText": "557 MB",
+      "SizeText": "137 MB",
       "Season": 0,
       "Episode": 0,
-      "watchedAt": "2026-12-26T10:00:53.3790132+08:00"
+      "watchedAt": "2026-12-26T10:05:43.3387058+08:00"
     }
   ],
   "passed": true

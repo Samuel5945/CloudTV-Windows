@@ -22,6 +22,13 @@ public sealed class HistoryEntry
         Record.DurationSeconds > 0 && Record.PositionSeconds > 0
             ? $"看到 {FormatClock(Record.PositionSeconds)} / {FormatClock(Record.DurationSeconds)}"
             : string.Empty;
+    [JsonIgnore] public double ProgressFraction =>
+        Record.DurationSeconds > 0 ? Math.Clamp(Record.PositionSeconds / Record.DurationSeconds, 0, 1) : 0;
+    [JsonIgnore] public Microsoft.UI.Xaml.Visibility ProgressVisibility =>
+        Record.DurationSeconds > 0 && Record.PositionSeconds > 0
+            ? Microsoft.UI.Xaml.Visibility.Visible
+            : Microsoft.UI.Xaml.Visibility.Collapsed;
+    [JsonIgnore] public string ResumeLabel => Record.PositionSeconds >= 15 ? "继续观看" : "再次选源";
     [JsonIgnore] public ImageSource Thumb => Media.PosterImage;
 
     private static string FormatTime(DateTimeOffset when)
