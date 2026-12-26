@@ -4,7 +4,7 @@ use cloudtv_next::cloud::{
     self, CloudFile, CloudSession, CloudShare, CloudShareFile,
 };
 use cloudtv_next::cloud_stream::LocalCloudStream;
-use cloudtv_next::models::{MediaItem, SourceCandidate};
+use cloudtv_next::models::{HistoryRecord, MediaItem, SourceCandidate};
 use cloudtv_next::player::{self, PlayerHandle};
 use cloudtv_next::sources;
 use cloudtv_next::state::{default_data_root, StateStore};
@@ -89,6 +89,10 @@ struct CloudTv {
     share_files_error: Option<String>,
     share_files_generation: u64,
     share_play_pending: bool,
+    playback_media_id: String,
+    playback_season: i32,
+    playback_episode: i32,
+    last_saved_position: f64,
 }
 
 impl CloudTv {
@@ -139,6 +143,10 @@ impl CloudTv {
             share_files_error: None,
             share_files_generation: 0,
             share_play_pending: false,
+            playback_media_id: String::new(),
+            playback_season: 0,
+            playback_episode: 0,
+            last_saved_position: 0.0,
         };
         app.load_discover(cx);
         app
@@ -456,6 +464,9 @@ impl CloudTv {
 
     fn go(&mut self, page: Page, cx: &mut Context<Self>) {
         if page != Page::Player {
+            if self.player.is_some() {
+                self.save_player_progress(0.5);
+            }
             self.player = None;
             self.magnet = None;
             self.cloud_proxy = None;
@@ -597,6 +608,7 @@ impl CloudTv {
                                             this.player_title = file_name.clone();
                                             this.player_error = None;
                                             this.page = Page::Player;
+                                            this.begin_playback("夸克网盘自有文件", "夸克网盘");
                                             this.spawn_player_ticker(cx);
                                         }
                                         Err(error) => {
@@ -628,6 +640,56 @@ impl CloudTv {
         .detach();
     }
 
+    fn begin_playback(&mut self, source_label: &str, provider_name: &str) {
+        let media_id = if let Some(item) = &self.selected {
+            item.id.clone()
+        } else {
+            format!("local:{}", self.player_title)
+        };
+        let (season, episode) = match &self.selected {
+            Some(item) if item.is_series() => (self.detail_season, self.detail_episode),
+            _ => (0, 0),
+        };
+        self.playback_media_id = media_id.clone();
+        self.playback_season = season;
+        self.playback_episode = episode;
+        self.last_saved_position = 0.0;
+        self.store.record_playback(HistoryRecord {
+            media_id,
+            source_label: source_label.to_string(),
+            provider_name: provider_name.to_string(),
+            season,
+            episode,
+            position_seconds: 0.0,
+            duration_seconds: 0.0,
+            ..Default::default()
+        });
+    }
+
+    fn save_player_progress(&mut self, min_delta: f64) {
+        if self.playback_media_id.is_empty() {
+            return;
+        }
+        let Some(player) = &self.player else {
+            return;
+        };
+        let status = player.status();
+        if status.duration <= 0.0 {
+            return;
+        }
+        if (status.position - self.last_saved_position).abs() < min_delta {
+            return;
+        }
+        self.last_saved_position = status.position;
+        let _ = self.store.update_playback_progress(
+            &self.playback_media_id,
+            self.playback_season,
+            self.playback_episode,
+            status.position,
+            status.duration,
+        );
+    }
+
     fn start_player(
         &mut self,
         window: &mut Window,
@@ -654,6 +716,7 @@ impl CloudTv {
                 self.player = Some(handle);
                 self.player_title = title.to_string();
                 self.page = Page::Player;
+                self.begin_playback("本地文件", "本地");
                 self.spawn_player_ticker(cx);
             }
             Err(error) => {
@@ -670,6 +733,7 @@ impl CloudTv {
                 let alive = this
                     .update(cx, |this, cx| {
                         if this.player.is_some() {
+                            this.save_player_progress(5.0);
                             cx.notify();
                             true
                         } else {
@@ -689,10 +753,12 @@ impl CloudTv {
     }
 
     fn stop_player(&mut self, cx: &mut Context<Self>) {
+        self.save_player_progress(0.5);
         self.player = None;
         self.magnet = None;
         self.cloud_proxy = None;
         self.player_title.clear();
+        self.playback_media_id.clear();
         self.page = if self.selected.is_some() {
             Page::Detail
         } else {
@@ -794,6 +860,7 @@ impl CloudTv {
                                         ) {
                                             Ok(handle) => {
                                                 this.player = Some(handle);
+                                                this.begin_playback("磁力兜底", "免费磁力");
                                                 this.spawn_player_ticker(cx);
                                             }
                                             Err(error) => {
@@ -1065,6 +1132,7 @@ impl CloudTv {
         self.player_title = file_name;
         self.player_error = None;
         self.page = Page::Player;
+        self.begin_playback("夸克云分享", "夸克云分享");
         self.spawn_player_ticker(cx);
         Ok(())
     }
@@ -1674,12 +1742,48 @@ impl CloudTv {
             list = list.child(div().text_sm().text_color(rgb(MUTED)).child("还没有播放记录。"));
         }
         for record in &self.store.state.history {
-            let title = format!(
-                "{}  ·  S{:02}E{:02}  ·  {:.0}s / {:.0}s  ·  {}",
-                record.media_id, record.season, record.episode, record.position_seconds,
-                record.duration_seconds, record.provider_name
+            let title = self
+                .movies
+                .iter()
+                .chain(self.series.iter())
+                .chain(self.search_results.iter())
+                .find(|item| item.id.eq_ignore_ascii_case(&record.media_id))
+                .map(|item| item.title.clone())
+                .unwrap_or_else(|| {
+                    record
+                        .media_id
+                        .strip_prefix("local:")
+                        .unwrap_or(&record.media_id)
+                        .to_string()
+                });
+            let episode = if record.season > 0 || record.episode > 0 {
+                format!("  ·  S{:02}E{:02}", record.season, record.episode)
+            } else {
+                String::new()
+            };
+            let position = format!(
+                "{} / {}",
+                format_clock(record.position_seconds),
+                format_clock(record.duration_seconds)
             );
-            list = list.child(div().rounded_md().bg(rgb(PANEL)).px_3().py_2().text_sm().text_color(rgb(TEXT)).child(title));
+            let provider = if record.provider_name.is_empty() {
+                "播放记录"
+            } else {
+                record.provider_name.as_str()
+            };
+            let detail = format!("{position}  ·  {provider}  ·  {}", record.source_label);
+            list = list.child(
+                div()
+                    .rounded_md()
+                    .bg(rgb(PANEL))
+                    .px_4()
+                    .py_3()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(div().text_sm().text_color(rgb(TEXT)).child(format!("{title}{episode}")))
+                    .child(div().text_xs().text_color(rgb(MUTED)).child(detail)),
+            );
         }
         div()
             .flex()

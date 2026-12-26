@@ -140,3 +140,9 @@ cargo run --manifest-path .\windows-gpui\Cargo.toml --bin cloudtv-next
 
 - 设置页的 Torrentio、Knaben、夸克云分享搜索三个来源开关现在可以点击切换，并立即写入 `state.json`；下一次片源查询/云分享搜索会使用新的设置。
 - 其余设置（硬件解码、自动播放、播放速度/音量）目前只读，等待后续接入。
+
+### 播放历史与进度
+
+- 本地 `--play`、夸克网盘自有文件、夸克云分享、磁力兜底四条播放路径开始播放时都会写入与 C# 同结构的 `HistoryRecord`（按 `mediaId + season + episode` 唯一）；播放器 ticker 每约 5 秒把 `time-pos / duration` 写入 `state.json`，退出播放或切换页面时再保存一次最后进度。
+- 历史页现在显示影片标题（找不到时用 id/本地文件名）、集数、`已播 / 时长`、来源；`--play` 实测 9 秒后 state 中有 1 条记录：`local:sintel_trailer.mp4`，`positionSeconds 5.208333`、`durationSeconds 52.208333`、`providerName 本地`。
+- 目前只记录进度，还没有「从断点续播」按钮/自动 seek。
