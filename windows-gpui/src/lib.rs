@@ -2,6 +2,7 @@
 
 pub mod cloud;
 pub mod cloud_stream;
+pub mod login;
 pub mod models;
 pub mod player;
 pub mod sources;

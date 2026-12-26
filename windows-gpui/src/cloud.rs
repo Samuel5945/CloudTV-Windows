@@ -931,6 +931,15 @@ struct DataBlob {
 
 #[link(name = "crypt32")]
 unsafe extern "system" {
+    fn CryptProtectData(
+        data_in: *const DataBlob,
+        description: *const u16,
+        optional_entropy: *const DataBlob,
+        reserved: *mut c_void,
+        prompt: *mut c_void,
+        flags: u32,
+        data_out: *mut DataBlob,
+    ) -> i32;
     fn CryptUnprotectData(
         data_in: *const DataBlob,
         description: *mut *mut u16,
@@ -945,6 +954,95 @@ unsafe extern "system" {
 #[link(name = "kernel32")]
 unsafe extern "system" {
     fn LocalFree(memory: *mut c_void) -> *mut c_void;
+}
+
+/// Windows DPAPI protect with CurrentUser scope and application entropy.
+fn protect_dpapi(plain: &[u8], entropy: &[u8]) -> Result<Vec<u8>> {
+    if plain.is_empty() {
+        return Err(anyhow!("DPAPI 明文为空"));
+    }
+    let mut input = DataBlob {
+        cb_data: plain.len() as u32,
+        pb_data: plain.as_ptr() as *mut u8,
+    };
+    let entropy_blob = DataBlob {
+        cb_data: entropy.len() as u32,
+        pb_data: entropy.as_ptr() as *mut u8,
+    };
+    let mut output = DataBlob {
+        cb_data: 0,
+        pb_data: std::ptr::null_mut(),
+    };
+    let ok = unsafe {
+        CryptProtectData(
+            &mut input as *mut DataBlob,
+            std::ptr::null(),
+            &entropy_blob,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            CRYPTPROTECT_UI_FORBIDDEN,
+            &mut output,
+        )
+    };
+    if ok == 0 {
+        return Err(anyhow!(
+            "DPAPI 加密失败：{}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    let bytes = unsafe {
+        let slice = std::slice::from_raw_parts(output.pb_data, output.cb_data as usize);
+        let copy = slice.to_vec();
+        LocalFree(output.pb_data as *mut c_void);
+        copy
+    };
+    Ok(bytes)
+}
+
+/// Save a cookie for one provider into the shared DPAPI cloud-session.json,
+/// preserving the other provider's session. Used by the Rust login window.
+pub fn save_session(root: &Path, provider: &str, cookie: &str) -> Result<()> {
+    if cookie.trim().is_empty() {
+        return Err(anyhow!("登录会话为空"));
+    }
+    let protected = protect_dpapi(cookie.as_bytes(), DPAPI_ENTROPY)?;
+    let encoded = base64::engine::general_purpose::STANDARD.encode(protected);
+    let path = root.join("cloud-session.json");
+    let mut document: Value = fs::read_to_string(&path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .filter(Value::is_object)
+        .unwrap_or_else(|| json!({ "version": 2, "sessions": {} }));
+    let object = document.as_object_mut().ok_or_else(|| anyhow!("会话文件格式不正确"))?;
+    if !object.get("sessions").is_some_and(Value::is_object) {
+        object.insert("sessions".to_string(), json!({}));
+    }
+    object.insert("version".to_string(), json!(2));
+    object
+        .get_mut("sessions")
+        .and_then(Value::as_object_mut)
+        .ok_or_else(|| anyhow!("会话文件 sessions 字段无效"))?
+        .insert(
+            provider.to_ascii_lowercase(),
+            json!({
+                "protectedCookie": encoded,
+                "savedAt": chrono::Local::now().to_rfc3339(),
+            }),
+        );
+    fs::create_dir_all(root)?;
+    let text = serde_json::to_string_pretty(&document)?;
+    let temp = root.join("cloud-session.json.tmp");
+    fs::write(&temp, text.as_bytes())?;
+    if fs::rename(&temp, &path).is_err() {
+        if path.is_file() {
+            let _ = fs::remove_file(&path);
+        }
+        if let Err(error) = fs::rename(&temp, &path) {
+            let _ = fs::remove_file(&temp);
+            return Err(error.into());
+        }
+    }
+    Ok(())
 }
 
 /// Windows DPAPI unprotect with CurrentUser scope and application entropy.
@@ -1014,6 +1112,20 @@ mod tests {
         };
         assert!(!folder.is_video());
         assert_eq!(folder.size_text(), "文件夹");
+    }
+
+    #[test]
+    fn session_dpapi_roundtrip_and_preserves_other_provider() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join("test-data")
+            .join(format!("cloud-session-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        save_session(&root, "quark", "a=1; b=2").unwrap();
+        save_session(&root, "baidu", "BDUSS=xyz").unwrap();
+        assert_eq!(load_session(&root, "quark").unwrap().cookie, "a=1; b=2");
+        assert_eq!(load_session(&root, "baidu").unwrap().cookie, "BDUSS=xyz");
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

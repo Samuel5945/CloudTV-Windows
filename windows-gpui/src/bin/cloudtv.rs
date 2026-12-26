@@ -4,6 +4,7 @@ use cloudtv_next::cloud::{
     self, CloudFile, CloudSession, CloudShare, CloudShareFile,
 };
 use cloudtv_next::cloud_stream::LocalCloudStream;
+use cloudtv_next::login;
 use cloudtv_next::models::{HistoryRecord, MediaItem, SourceCandidate};
 use cloudtv_next::player::{self, PlayerHandle};
 use cloudtv_next::sources;
@@ -67,6 +68,13 @@ impl CloudProvider {
         match self {
             CloudProvider::Quark => "0",
             CloudProvider::Baidu => "/",
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            CloudProvider::Quark => "quark",
+            CloudProvider::Baidu => "baidu",
         }
     }
 }
@@ -574,6 +582,35 @@ impl CloudTv {
         }
     }
 
+    fn reload_cloud_sessions(&mut self, cx: &mut Context<Self>) {
+        self.cloud_session = cloud::load_session(&self.store.root, "quark");
+        self.baidu_session = cloud::load_session(&self.store.root, "baidu");
+        self.cloud_files.clear();
+        self.cloud_loading = false;
+        self.cloud_error = None;
+        self.cloud_generation = self.cloud_generation.wrapping_add(1);
+        if self.active_cloud_session().is_some() {
+            self.load_cloud_folder(cx);
+        } else {
+            cx.notify();
+        }
+    }
+
+    fn open_cloud_login(&mut self, provider: CloudProvider, cx: &mut Context<Self>) {
+        match login::spawn_provider_login(provider.key(), self.store.root.clone()) {
+            Ok(()) => {
+                self.notice = Some(format!(
+                    "已打开{}登录窗口。登录完成后关闭窗口，回到这里点「刷新会话」。",
+                    provider.label()
+                ));
+            }
+            Err(error) => {
+                self.notice = Some(format!("打开{}登录窗口失败：{error:#}", provider.label()));
+            }
+        }
+        cx.notify();
+    }
+
     fn go(&mut self, page: Page, cx: &mut Context<Self>) {
         if page != Page::Player {
             if self.player.is_some() {
@@ -585,6 +622,10 @@ impl CloudTv {
         }
         self.page = page;
         self.notice = None;
+        if page == Page::Cloud {
+            self.cloud_session = cloud::load_session(&self.store.root, "quark");
+            self.baidu_session = cloud::load_session(&self.store.root, "baidu");
+        }
         if page == Page::Cloud
             && self.active_cloud_session().is_some()
             && self.cloud_files.is_empty()
@@ -1837,6 +1878,39 @@ impl CloudTv {
                     .child(label),
             );
         }
+        tabs = tabs.child(
+            div()
+                .id("cloud-login")
+                .px_4()
+                .py_2()
+                .rounded_md()
+                .bg(rgb(PANEL_HOVER))
+                .text_sm()
+                .text_color(rgb(TEXT))
+                .cursor_pointer()
+                .hover(|style| style.bg(rgb(0x1c405a)))
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    let provider = this.cloud_provider;
+                    this.open_cloud_login(provider, cx)
+                }))
+                .child(format!("登录{}", self.cloud_provider.label())),
+        );
+        tabs = tabs.child(
+            div()
+                .id("cloud-reload-session")
+                .px_4()
+                .py_2()
+                .rounded_md()
+                .bg(rgb(PANEL))
+                .text_sm()
+                .text_color(rgb(MUTED))
+                .cursor_pointer()
+                .hover(|style| style.bg(rgb(PANEL_HOVER)))
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.reload_cloud_sessions(cx)
+                }))
+                .child("刷新会话"),
+        );
         column = column.child(tabs);
 
         if let Some(notice) = &self.notice {
@@ -1852,6 +1926,7 @@ impl CloudTv {
         }
 
         if self.active_cloud_session().is_none() {
+            let provider_for_login = self.cloud_provider;
             column = column.child(
                 div()
                     .rounded_lg()
@@ -1864,8 +1939,24 @@ impl CloudTv {
                     .gap_2()
                     .child(div().text_sm().text_color(rgb(TEXT)).child(format!("未检测到{}会话", self.cloud_provider.label())))
                     .child(div().text_sm().text_color(rgb(MUTED)).child(
-                        "可以在已登录的旧版客户端保存会话后再打开这里；Rust 版自己的网盘登录窗口将在后续阶段接入。",
+                        "点下方按钮打开内置 WebView2 登录窗口；登录成功后会话会 DPAPI 加密保存到本机（也可沿用旧版已保存的会话）。",
                     ))
+                    .child(
+                        div()
+                            .id("cloud-login-empty")
+                            .px_4()
+                            .py_2()
+                            .rounded_md()
+                            .bg(rgb(ACCENT))
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(0x06111e))
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                this.open_cloud_login(provider_for_login, cx)
+                            }))
+                            .child(format!("打开{}登录窗口", provider_for_login.label())),
+                    )
                     .child(div().text_xs().text_color(rgb(FAINT)).child(format!(
                         "会话文件位置：{}",
                         self.store.root.join("cloud-session.json").display()

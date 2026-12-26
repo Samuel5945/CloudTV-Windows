@@ -179,3 +179,10 @@ cargo run --manifest-path .\windows-gpui\Cargo.toml --bin cloudtv-next
 - 输出：`windows-gpui/dist/CloudTVNext-Setup-0.1.0-x64.exe`（约 43 MB，SHA-256 在 `.sha256` 文件里）；默认安装到 `%LOCALAPPDATA%\Programs\CloudTV Next`，快捷方式和卸载登记使用 `CloudTV Next` / `CloudTVNext`，**不会覆盖或卸载旧版 CloudTV**。卸载保留 `%LOCALAPPDATA%\CloudTV`（与旧版共用的状态、DPAPI 会话和缓存）。
 - 实测（静默安装到 `.tvcloud-build\cloudtv-next-install-test`）：文件与 `.cloudtv-next-install` 标记齐全，安装后的 `cloudtv-next.exe` 能启动且标题为 CloudTV Next；它用同目录下的 `mpv\mpv.exe` 播放了 Sintel 预告片；静默卸载后安装目录被删除。注意：本测试环境里卸载登记/桌面快捷方式没有观察到（与旧版安装器曾记录的 NSIS 登记限制一致），脚本里已写入这些步骤。
 - 重新生成：`pwsh .\windows-gpui\package.ps1`（加 `-SkipBuild` 可复用 release 构建；用 `-SkipInstaller` 只暂存目录）。
+
+### Rust 自带网盘登录窗口（WebView2）
+
+- 新增 `src/login.rs`：在独立线程里用 `tao` 创建窗口、`wry`（WebView2）承载登录页，避免阻塞 GPUI 主事件循环（Windows 下用 `EventLoopBuilderExtWindows::with_any_thread(true)`，否则 tao 会直接 panic）。夸克打开 `https://pan.quark.cn/`，百度打开 `https://pan.baidu.com/disk/main`。
+- 登录窗口关闭或检测到登录 cookie 时，收集对应网盘的 cookie，用 DPAPI（CurrentUser + `CloudTV.CloudSession.v1`）加密并写入同一份 `cloud-session.json`，保留另一家网盘的会话；没有登录 cookie 的情况下不会覆盖现有会话（本次烟测关闭窗口后会话文件哈希未变）。
+- 网盘页新增「登录夸克网盘 / 登录百度网盘」和「刷新会话」按钮；没有会话时的提示框里也有「打开…登录窗口」。`cloud.rs` 新增 `save_session` + `CryptProtectData`，并加了 DPAPI 往返单测。
+- 实测：点「登录夸克网盘」后弹出标题为 `CloudTV Next · 连接夸克网盘` 的 WebView2 窗口，加载出夸克登录页（二维码可见）；关闭登录窗口后 GPUI 主窗口仍存活。**没有完成真实扫码登录**（需要用户手机扫码，本会话未执行）。
