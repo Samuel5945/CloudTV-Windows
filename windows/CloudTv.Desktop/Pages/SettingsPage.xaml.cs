@@ -30,6 +30,8 @@ public sealed partial class SettingsPage : Page
         _loading = false;
         SavedText.Text = "偏好会自动保存在本机。";
         UpdateCloudLoginUi();
+        CacheStatusText.Text = string.Empty;
+        UpdateCacheSummary();
     }
 
     private void Setting_Toggled(object sender, RoutedEventArgs e)
@@ -85,6 +87,109 @@ public sealed partial class SettingsPage : Page
     internal void ToggleQuarkShareForSmoke() => QuarkShareSwitch.IsOn = !QuarkShareSwitch.IsOn;
 
     internal bool QuarkShareEnabledForSmoke => App.Store.State.Settings.SearchQuarkShares;
+
+    private static readonly string[] CacheFolders = ["torrents", "pansou-cache", ".engine"];
+
+    private static (long Bytes, int Files) GetCacheUsage()
+    {
+        long bytes = 0;
+        var files = 0;
+        foreach (var folder in CacheFolders)
+        {
+            var path = Path.Combine(App.StorageRoot, folder);
+            if (!Directory.Exists(path))
+            {
+                continue;
+            }
+
+            try
+            {
+                foreach (var file in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories))
+                {
+                    try
+                    {
+                        bytes += new FileInfo(file).Length;
+                        files++;
+                    }
+                    catch
+                    {
+                    }
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        return (bytes, files);
+    }
+
+    private static string FormatCacheSize(long bytes) =>
+        bytes >= 1024L * 1024 * 1024 ? $"{bytes / 1024d / 1024 / 1024:0.00} GB"
+        : bytes >= 1024L * 1024 ? $"{bytes / 1024d / 1024:0.0} MB"
+        : bytes >= 1024 ? $"{bytes / 1024d:0.0} KB" : $"{bytes} B";
+
+    private void UpdateCacheSummary()
+    {
+        var usage = GetCacheUsage();
+        CacheSummaryText.Text =
+            $"缓存占用 {FormatCacheSize(usage.Bytes)}（{usage.Files} 个文件）：种子缓存、P2P 元数据与 PanSou 缓存。" +
+            "不会删除登录会话、收藏、历史和设置。";
+    }
+
+    private static int ClearCacheCore()
+    {
+        var removed = 0;
+        foreach (var folder in CacheFolders)
+        {
+            var path = Path.Combine(App.StorageRoot, folder);
+            if (!Directory.Exists(path))
+            {
+                continue;
+            }
+
+            try
+            {
+                Directory.Delete(path, true);
+                removed++;
+            }
+            catch
+            {
+                // A playing torrent can hold a file; the next visit can retry.
+            }
+        }
+
+        return removed;
+    }
+
+    private async void ClearCache_Click(object sender, RoutedEventArgs e)
+    {
+        ClearCacheButton.IsEnabled = false;
+        try
+        {
+            var removed = await Task.Run(ClearCacheCore);
+            UpdateCacheSummary();
+            CacheStatusText.Text = removed > 0 ? $"已清理 {removed} 个缓存目录" : "没有可清理的缓存";
+        }
+        catch (Exception ex)
+        {
+            CacheStatusText.Text = "清理缓存失败：" + ex.Message;
+        }
+        finally
+        {
+            ClearCacheButton.IsEnabled = true;
+        }
+    }
+
+    internal long CacheBytesForSmoke => GetCacheUsage().Bytes;
+
+    internal bool ClearCacheForSmoke()
+    {
+        var removed = ClearCacheCore();
+        UpdateCacheSummary();
+        CacheStatusText.Text = removed > 0 ? $"已清理 {removed} 个缓存目录" : "没有可清理的缓存";
+        return CacheBytesForSmoke == 0;
+    }
 
     private void UpdateCloudLoginUi()
     {

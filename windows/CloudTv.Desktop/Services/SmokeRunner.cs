@@ -373,6 +373,12 @@ public static class SmokeRunner
 
             if (window.RootFrameControl.Content is SettingsPage settings)
             {
+                var cacheBytesBefore = settings.CacheBytesForSmoke;
+                var cacheCleared = settings.ClearCacheForSmoke();
+                checks.Add(new Check(
+                    "缓存清理可用",
+                    cacheCleared,
+                    $"before={cacheBytesBefore}, after={settings.CacheBytesForSmoke}"));
                 var hardwareBefore = settings.HardwareDecodingForSmoke;
                 settings.ToggleHardwareForSmoke();
                 await Task.Delay(350);

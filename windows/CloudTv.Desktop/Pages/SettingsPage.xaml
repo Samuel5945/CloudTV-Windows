@@ -231,7 +231,7 @@
                                 FontWeight="SemiBold"
                                 Foreground="{StaticResource TextPrimaryBrush}" />
                             <TextBlock
-                                Text="只搜索公开分享链接并交给浏览器打开；账号登录、转存与内置播放尚未接入。"
+                                Text="搜索夸克 / 百度公开分享链接，可查看文件、转存并播放；详情页也能直接粘贴分享链接导入。"
                                 FontSize="12"
                                 Foreground="{StaticResource TextTertiaryBrush}"
                                 TextWrapping="Wrap" />
@@ -482,6 +482,36 @@
                                 FontSize="13.5"
                                 Foreground="{StaticResource TextPrimaryBrush}" />
                         </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- Cache -->
+                <Border Style="{StaticResource SurfaceCardStyle}" Padding="18,15">
+                    <StackPanel Spacing="8">
+                        <TextBlock
+                            Text="缓存与存储"
+                            FontSize="15"
+                            FontWeight="SemiBold"
+                            Foreground="{StaticResource TextPrimaryBrush}" />
+                        <TextBlock
+                            x:Name="CacheSummaryText"
+                            FontSize="12"
+                            Foreground="{StaticResource TextSecondaryBrush}"
+                            TextWrapping="Wrap" />
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <Button
+                                x:Name="ClearCacheButton"
+                                Content="清理缓存"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Padding="12,6,12,6"
+                                FontSize="12.5"
+                                Click="ClearCache_Click" />
+                            <TextBlock
+                                x:Name="CacheStatusText"
+                                FontSize="12"
+                                Foreground="{StaticResource TextTertiaryBrush}"
+                                VerticalAlignment="Center" />
+                        </StackPanel>
                     </StackPanel>
                 </Border>
 

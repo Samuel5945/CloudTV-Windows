@@ -745,7 +745,9 @@ public sealed partial class DetailPage : Page
             CloudShareFilesHeader.Text = $"「{ShortTitle(share.DisplayNote, 46)}」";
             CloudShareFilesSubHeader.Text = files.Count == 0
                 ? $"{share.ProviderName} · 没有找到大于 5MB 的视频文件（可能需要提取码、分享已失效或只有小文件）。"
-                : $"{share.ProviderName} · {files.Count} 个视频文件（匿名解析；这里只有文件列表，转存 / 内置播放尚未接入）";
+                : share.Provider == "quark"
+                    ? $"{share.ProviderName} · {files.Count} 个视频文件（匿名解析；点「转存并播放」会转存后再播放）"
+                    : $"{share.ProviderName} · {files.Count} 个视频文件（使用已登录会话解析；点「转存并播放」）";
             CloudShareFilesRepeater.ItemsSource = files;
             CloudShareFilesPanel.Visibility = Visibility.Visible;
         }
@@ -804,6 +806,19 @@ public sealed partial class DetailPage : Page
             {
                 return CloudShareFileCountForSmoke;
             }
+        }
+
+        // Public search results drift; keep a known-good Quark share as a
+        // fallback so a stale search index does not fail the whole smoke.
+        await LoadCloudFilesAsync(new CloudShare
+        {
+            Provider = "quark",
+            Url = "https://pan.quark.cn/s/23a0174e7eb9",
+            Note = "smoke fallback",
+        });
+        if (CloudShareFileCountForSmoke > 0)
+        {
+            return CloudShareFileCountForSmoke;
         }
 
         return 0;
