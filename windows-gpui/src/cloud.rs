@@ -879,4 +879,54 @@ mod tests {
         assert!(url.starts_with("http"));
     }
 
+    #[test]
+    #[ignore]
+    fn live_probe_quark_fresh_transfer() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .join(".tvcloud-build")
+            .join("gpui-data-preview");
+        let session = load_session(&root, "quark").expect("needs a copied quark cloud-session");
+        let share = CloudShare {
+            provider: "quark".into(),
+            url: "https://pan.quark.cn/s/83a867ba90d2".into(),
+            password: String::new(),
+            note: "Love Death and Robots small episode".into(),
+            source: "probe".into(),
+        };
+        let files = list_quark_share_files(&share).expect("list share failed");
+        let target = files
+            .iter()
+            .find(|file| file.name.contains("All Through The House"))
+            .expect("target small episode not found");
+        eprintln!("fresh transfer target: {} ({} bytes)", target.name, target.size);
+        let url = prepare_quark_share_playback(&session.cookie, &share, target)
+            .expect("fresh quark transfer failed");
+        eprintln!("fresh transfer download url host={}", url.split('/').nth(2).unwrap_or("?"));
+        assert!(url.starts_with("http"));
+
+        // Verify it really landed in TVCloud/<shareId>/.
+        let root_files = list_quark_folder(&session.cookie, "0").expect("list own root");
+        let tvcloud = root_files
+            .iter()
+            .find(|file| file.is_folder && file.name == "TVCloud")
+            .expect("TVCloud folder missing");
+        let tvcloud_files = list_quark_folder(&session.cookie, &tvcloud.fid).expect("list TVCloud");
+        let destination = tvcloud_files
+            .iter()
+            .find(|file| file.is_folder && file.name == "83a867ba90d2")
+            .expect("new share destination folder missing");
+        let saved = list_quark_folder(&session.cookie, &destination.fid).expect("list new destination");
+        for file in &saved {
+            eprintln!("saved: {} | {}", file.name, file.size);
+        }
+        assert!(
+            saved
+                .iter()
+                .any(|file| file.name == target.name && file.size == target.size),
+            "fresh transfer target not visible in TVCloud/83a867ba90d2"
+        );
+    }
+
 }

@@ -100,7 +100,7 @@ cargo run --manifest-path .\windows-gpui\Cargo.toml --bin cloudtv-next
 - 新增 `src/player.rs`：创建 render-only 的 Win32 子窗口、以 `--wid` 启动 mpv.exe、经命名管道 JSON IPC 每 250 ms 读 `time-pos / duration / pause / eof-reached`；暂停/继续、±10 秒、全屏按钮和 250 ms 状态刷新已经接到 GPUI 播放页。
 - 进程归属：mpv 进入 `KILL_ON_JOB_CLOSE` 的 Job Object；退出播放页时 `PlayerHandle` Drop 会停掉 IPC worker、结束并等待 mpv、销毁子窗口。
 - 实测（截图 `docs/rewrite-player.png`）：`cloudtv-next --play <本地视频>` 打开播放页，Sintel 预告片正常显示；点「暂停」显示 `0:22 / 0:52 · 已暂停`，点「+10 秒」后变为 `0:32 / 0:52`（画面同时跳到新位置）；点「退出播放」后 `Get-Process mpv` 为空。`cargo test --lib` 仍是 7 passed + 1 ignored。
-- 当前输入：`--play <path>` 本地文件，或详情页候选的「磁力播放」（见下节）。网盘直链与 Range 服务后续已接入（见夸克网盘/云分享章节）；`cargo test --lib` 当前 8 passed + 4 ignored。
+- 当前输入：`--play <path>` 本地文件，或详情页候选的「磁力播放」（见下节）。网盘直链与 Range 服务后续已接入（见夸克网盘/云分享章节）；`cargo test --lib` 当前 8 passed + 6 ignored。
 
 ![重写版播放页](docs/rewrite-player.png)
 
@@ -132,7 +132,7 @@ cargo run --manifest-path .\windows-gpui\Cargo.toml --bin cloudtv-next
 - `prepare_quark_share_playback` 移植 C# `QuarkAccountService.PreparePlaybackAsync`：在夸克网盘 `TVCloud/<shareId>/` 里找同名同大小的文件，已存在就直接复用；否则取新 token 后调用 `sharepage/save`、轮询 `task_id`、必要时回查目录，最后取下载 URL。返回的 URL 仍走 `cloud_stream.rs` 的本地 Range 代理给 mpv。
 - 详情页新增「云分享 · 夸克网盘（优先）」区：点「搜索夸克云分享」（关键词是当前影片标题）→ 分享列表（备注/提取码/来源/链接）→「查看文件」→ 文件列表（路径、大小）→「转存并播放」；长备注截到 64 字，避免撑坏布局。
 - 实测：详情页《星际穿越》点搜索得到夸克分享；「查看文件」解析出 `Interstellar.2014.BluRay.1080p.x265.10bit.2Audio.MNHF-FRDS.mkv`（8.47 GB）。截图 `docs/rewrite-cloud-share-files.png`。网络探针实测搜索「沙丘」返回 8 条、首个分享解析出 10 个视频；对已有文件 `https://pan.quark.cn/s/23a0174e7eb9`（70.22 GB Interstellar）执行 `prepare_quark_share_playback` 成功走复用路径并拿到 `dl-pc-zb.drive.quark.cn` 下载 URL，**没有往用户的网盘新增文件**。
-- 坦白限制：**新建转存**的 save/task 路径是从 C# 原样移植、已编译但尚未实际写盘验证（避免未经确认往用户网盘写入大文件）；百度网盘分享、Rust 自带登录窗口仍缺。`cargo test --lib` 当前 **8 passed, 4 ignored**（ignored 里增加了云分享搜索/复用两条网络探针）。
+- **新建转存已实写验证**（ignored 探针 `live_probe_quark_fresh_transfer`）：分享 `https://pan.quark.cn/s/83a867ba90d2` 里的 25,208,266 字节 `Love Death and Robots S02E06 All Through The House.mkv` 走完整的 token → fresh token → save → 轮询 task → 下载 URL 路径；随后在用户夸克 `TVCloud/83a867ba90d2/` 里列出同名同大小文件，并拿到 `dl-pc-zb.pds.quark.cn` 的播放 URL。这个 24 MB 测试文件留在用户的夸克网盘 TVCloud 下作为验证痕迹。百度网盘分享、Rust 自带登录窗口仍缺。`cargo test --lib` 当前 **8 passed, 6 ignored**。
 
 ![重写版夸克云分享文件列表](docs/rewrite-cloud-share-files.png)
 
