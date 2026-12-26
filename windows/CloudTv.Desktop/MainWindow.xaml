@@ -10,6 +10,7 @@
 
         <!-- Sidebar -->
         <Border
+            x:Name="SidebarPanel"
             Grid.Column="0"
             Background="{StaticResource SidebarBrush}"
             BorderBrush="{StaticResource SidebarBorderBrush}"
@@ -186,7 +187,7 @@
         <!-- Main content -->
         <Grid Grid.Column="1">
             <Grid.RowDefinitions>
-                <RowDefinition Height="40" />
+                <RowDefinition x:Name="TitleBarRow" Height="40" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 

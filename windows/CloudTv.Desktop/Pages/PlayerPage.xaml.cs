@@ -1257,6 +1257,7 @@ public sealed partial class PlayerPage : Page
             PlayerHeader.Visibility = fullScreen ? Visibility.Collapsed : Visibility.Visible;
             SeekRow.Visibility = fullScreen ? Visibility.Collapsed : Visibility.Visible;
             BottomInfoRow.Visibility = fullScreen ? Visibility.Collapsed : Visibility.Visible;
+            App.Shell.SetPlayerFullScreenChrome(fullScreen);
         }
         catch (Exception ex)
         {
@@ -1284,6 +1285,8 @@ public sealed partial class PlayerPage : Page
         _isFullScreen && PlayerHeader.Visibility == Visibility.Collapsed &&
         SeekRow.Visibility == Visibility.Collapsed && BottomInfoRow.Visibility == Visibility.Collapsed &&
         PlayerRoot.Margin == new Thickness(0);
+
+    internal double VideoHostWidthForSmoke => VideoHost.ActualWidth;
 
     private void FullScreenShortcut_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {

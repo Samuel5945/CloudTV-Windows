@@ -57,6 +57,31 @@ public sealed partial class MainWindow : Window
 
     public Frame RootFrameControl => RootFrame;
 
+    private bool _playerFullScreenChrome;
+
+    /// <summary>
+    /// Hide the whole app chrome (left sidebar + top title strip) while the
+    /// player is in fullscreen so the video can actually cover the screen.
+    /// Called from PlayerPage.SetFullScreen and restored when it exits.
+    /// </summary>
+    public void SetPlayerFullScreenChrome(bool fullScreen)
+    {
+        if (_playerFullScreenChrome == fullScreen)
+        {
+            return;
+        }
+
+        _playerFullScreenChrome = fullScreen;
+        RootGrid.ColumnDefinitions[0].Width = fullScreen ? new GridLength(0) : new GridLength(220);
+        SidebarPanel.Visibility = fullScreen ? Visibility.Collapsed : Visibility.Visible;
+        TitleBarRegion.Visibility = fullScreen ? Visibility.Collapsed : Visibility.Visible;
+        TitleBarRow.Height = fullScreen ? new GridLength(0) : new GridLength(40);
+    }
+
+    internal bool PlayerChromeHiddenForSmoke =>
+        _playerFullScreenChrome && SidebarPanel.Visibility == Visibility.Collapsed &&
+        TitleBarRegion.Visibility == Visibility.Collapsed && TitleBarRow.Height.Value == 0;
+
     [DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(IntPtr hwnd);
 

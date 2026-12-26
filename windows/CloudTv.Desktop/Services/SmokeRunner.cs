@@ -369,14 +369,21 @@ public static class SmokeRunner
                             "播放进度写入历史记录",
                             progressRecord is not null && progressRecord.PositionSeconds > 0.5 && progressRecord.DurationSeconds > 0,
                             $"position={progressRecord?.PositionSeconds:0.0}s duration={progressRecord?.DurationSeconds:0.0}s"));
+                        var widthBeforeFullScreen = player.VideoHostWidthForSmoke;
                         var fullScreenEntered = player.ToggleFullScreenForSmoke();
                         await Task.Delay(350);
                         checks.Add(new Check(
                             "播放器可进入全屏",
-                            fullScreenEntered && player.IsFullScreenForSmoke && player.FullScreenLayoutForSmoke,
-                            $"fullScreen={fullScreenEntered && player.IsFullScreenForSmoke}, layout={player.FullScreenLayoutForSmoke}"));
+                            fullScreenEntered && player.IsFullScreenForSmoke && player.FullScreenLayoutForSmoke &&
+                            window.PlayerChromeHiddenForSmoke && player.VideoHostWidthForSmoke > widthBeforeFullScreen + 100,
+                            $"fullScreen={fullScreenEntered && player.IsFullScreenForSmoke}, layout={player.FullScreenLayoutForSmoke}, chromeHidden={window.PlayerChromeHiddenForSmoke}, videoWidth={widthBeforeFullScreen:0}->{player.VideoHostWidthForSmoke:0}"));
                         player.ToggleFullScreenForSmoke();
                         await Task.Delay(350);
+                        checks.Add(new Check(
+                            "退出全屏恢复界面",
+                            !player.IsFullScreenForSmoke && !window.PlayerChromeHiddenForSmoke &&
+                            player.VideoHostWidthForSmoke <= widthBeforeFullScreen + 1,
+                            $"fullScreen={player.IsFullScreenForSmoke}, chromeHidden={window.PlayerChromeHiddenForSmoke}, videoWidth={player.VideoHostWidthForSmoke:0}"));
                     }
                 }
             }

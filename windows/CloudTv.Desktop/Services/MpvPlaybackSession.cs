@@ -83,15 +83,31 @@ public sealed class MpvPlaybackSession : IAsyncDisposable
                 CreateNoWindow = true,
                 WorkingDirectory = Path.GetDirectoryName(mpvExe)!,
             };
+            // mpv draws over the embedded XAML surface, so our own controls cannot
+            // be overlaid on fullscreen video. Use mpv's built-in OSC instead:
+            // seek bar, play/pause, volume, audio/subtitle menus (auto-hides).
+            // Default key bindings add space/seek/j/# etc; neutralise the ones that
+            // would kill or re-parent the player (Esc / f / F11 / q).
+            var inputConf = Path.Combine(logs, "mpv-input.conf");
+            try
+            {
+                File.WriteAllText(inputConf, "ESC ignore\nf ignore\nF11 ignore\nq ignore\n");
+            }
+            catch
+            {
+                // Missing overrides only affect convenience keys.
+            }
+
             foreach (var argument in new[]
                      {
                          "--no-config",
                          "--idle=no",
                          "--force-window=yes",
                          "--keep-open=yes",
-                         "--osc=no",
-                         "--osd-level=0",
-                         "--input-default-bindings=no",
+                         "--osc=yes",
+                         "--osd-level=1",
+                         "--input-default-bindings=yes",
+                         "--input-conf=" + inputConf,
                          hardwareDecoding ? "--hwdec=auto-safe" : "--hwdec=no",
                          "--demuxer-max-bytes=64MiB",
                          "--demuxer-readahead-secs=30",

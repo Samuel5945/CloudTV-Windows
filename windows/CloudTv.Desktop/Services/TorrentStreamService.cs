@@ -164,9 +164,43 @@ public sealed class TorrentStreamService : IAsyncDisposable
                 var tailPiece = manager.MapFileRange(chosenIndex, Math.Max(0, chosenSize - 1), 1).Piece;
                 App.Log($"Torrent layout: pieces={manager.PieceCount} chosen={chosen.Info.Name} size={chosenSize} firstPiece={pieceMap.Piece} tailPiece={tailPiece} pieceLen={pieceMap.Length}");
 
+                // Setting File.Priority is asynchronous in libtorrent: when the disk
+                // thread finishes applying it, torrent::update_piece_priorities()
+                // rewrites every piece priority from the file priorities — which would
+                // wipe a window set too early. Wait until it lands before applying ours.
+                for (var attempt = 0; attempt < 60; attempt++)
+                {
+                    try
+                    {
+                        if (manager.GetPiecePriority(pieceMap.Piece) == FileDownloadPriority.High)
+                        {
+                            break;
+                        }
+                    }
+                    catch
+                    {
+                        break;
+                    }
+
+                    await Task.Delay(50, token);
+                }
+
+                var pieceWindow = new PieceWindowPriority(manager, chosenIndex, pieceMap.Piece, tailPiece, chosenSize);
+                try
+                {
+                    pieceWindow.Initialise();
+                    App.Log($"PieceWindow applied: first={pieceMap.Piece} window={pieceWindow.WindowPieces} pFirst={(int)manager.GetPiecePriority(pieceMap.Piece)} pAfter={(int)manager.GetPiecePriority(Math.Min(tailPiece, pieceMap.Piece + pieceWindow.WindowPieces))}");
+                }
+                catch (Exception ex)
+                {
+                    App.Log("PieceWindow init failed: " + ex.Message);
+                }
+
                 var managerForStream = manager;
                 server = new RangeHttpServer(
-                    _ => Task.FromResult<Stream>(managerForStream.OpenFileStream(chosenIndex, TimeSpan.FromMinutes(10))),
+                    _ => Task.FromResult<Stream>(new PositionTrackingStream(
+                        managerForStream.OpenFileStream(chosenIndex, TimeSpan.FromMinutes(10)),
+                        position => pieceWindow.Report(position))),
                     chosenSize,
                     chosenPath);
 
@@ -423,10 +457,17 @@ public sealed class TorrentSession : IAsyncDisposable
     public TorrentStatus Snapshot(string stage = "playing", string? message = null)
     {
         var status = _live;
+        // With the sliding piece window only a few pieces are "wanted" at a
+        // time, so libtorrent's own progress fraction would jump around. Show
+        // downloaded-payload / file-size instead: "缓存 X%".
+        var percent = FileLength > 0
+            ? Math.Min(100.0, status.DownloadedBytes * 100.0 / FileLength)
+            : status.Percent;
         return status with
         {
             Stage = stage,
             Message = message ?? status.Message,
+            Percent = percent,
             TotalBytes = FileLength,
             FileName = Path.GetFileName(FileName),
         };
