@@ -93,6 +93,7 @@ struct CloudTv {
     playback_season: i32,
     playback_episode: i32,
     last_saved_position: f64,
+    player_resumed_from: Option<f64>,
 }
 
 impl CloudTv {
@@ -147,6 +148,7 @@ impl CloudTv {
             playback_season: 0,
             playback_episode: 0,
             last_saved_position: 0.0,
+            player_resumed_from: None,
         };
         app.load_discover(cx);
         app
@@ -654,6 +656,21 @@ impl CloudTv {
         self.playback_season = season;
         self.playback_episode = episode;
         self.last_saved_position = 0.0;
+        let resume = self
+            .store
+            .state
+            .history
+            .iter()
+            .find(|record| {
+                record.media_id.eq_ignore_ascii_case(&media_id)
+                    && record.season == season
+                    && record.episode == episode
+            })
+            .map(|record| (record.position_seconds, record.duration_seconds))
+            .filter(|(position, duration)| {
+                *position >= 5.0 && (*duration <= 0.0 || *position < *duration * 0.95)
+            });
+        self.player_resumed_from = resume.map(|(position, _)| position);
         self.store.record_playback(HistoryRecord {
             media_id,
             source_label: source_label.to_string(),
@@ -664,6 +681,11 @@ impl CloudTv {
             duration_seconds: 0.0,
             ..Default::default()
         });
+        if let Some((position, _)) = resume {
+            if let Some(player) = &self.player {
+                player.seek_absolute(position);
+            }
+        }
     }
 
     fn save_player_progress(&mut self, min_delta: f64) {
@@ -759,6 +781,7 @@ impl CloudTv {
         self.cloud_proxy = None;
         self.player_title.clear();
         self.playback_media_id.clear();
+        self.player_resumed_from = None;
         self.page = if self.selected.is_some() {
             Page::Detail
         } else {
@@ -2083,6 +2106,14 @@ impl CloudTv {
                 torrent.progress_percent(),
                 torrent.stage
             )));
+        }
+        if let Some(position) = self.player_resumed_from {
+            root = root.child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(MUTED))
+                    .child(format!("已从 {} 继续播放", format_clock(position))),
+            );
         }
         root.into_any_element()
     }

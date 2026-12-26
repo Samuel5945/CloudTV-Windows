@@ -97,6 +97,7 @@ pub struct PlayerStatus {
 enum PlayerCommand {
     TogglePause,
     SeekRelative(f64),
+    SeekAbsolute(f64),
     Stop,
 }
 
@@ -234,6 +235,12 @@ impl PlayerHandle {
     pub fn seek_relative(&self, seconds: f64) {
         if let Some(sender) = &self.inner.sender {
             let _ = sender.send(PlayerCommand::SeekRelative(seconds));
+        }
+    }
+
+    pub fn seek_absolute(&self, seconds: f64) {
+        if let Some(sender) = &self.inner.sender {
+            let _ = sender.send(PlayerCommand::SeekAbsolute(seconds));
         }
     }
 
@@ -528,12 +535,23 @@ fn handle_command(
             Ok(true)
         }
         PlayerCommand::SeekRelative(delta) => {
-            request(
+            // Seeking while mpv is still opening the stream may fail; the
+            // status poll will surface a dead IPC pipe if it is real.
+            let _ = request(
                 writer,
                 reader,
                 next_id,
                 json!(["seek", delta, "relative"]),
-            )?;
+            );
+            Ok(true)
+        }
+        PlayerCommand::SeekAbsolute(seconds) => {
+            let _ = request(
+                writer,
+                reader,
+                next_id,
+                json!(["seek", seconds, "absolute"]),
+            );
             Ok(true)
         }
     }
