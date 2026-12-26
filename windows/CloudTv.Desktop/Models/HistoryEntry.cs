@@ -18,6 +18,10 @@ public sealed class HistoryEntry
         Record.Season > 0
             ? $"第 {Record.Season} 季 · 第 {Record.Episode} 集 · {Record.SizeText}".TrimEnd(' ', '·')
             : Record.SizeText;
+    [JsonIgnore] public string ProgressLabel =>
+        Record.DurationSeconds > 0 && Record.PositionSeconds > 0
+            ? $"看到 {FormatClock(Record.PositionSeconds)} / {FormatClock(Record.DurationSeconds)}"
+            : string.Empty;
     [JsonIgnore] public ImageSource Thumb => Media.PosterImage;
 
     private static string FormatTime(DateTimeOffset when)
@@ -29,5 +33,13 @@ public sealed class HistoryEntry
         if (local.Date == now.Date) return "今天 " + local.ToString("HH:mm", CultureInfo.InvariantCulture);
         if (local.Date == now.Date.AddDays(-1)) return "昨天 " + local.ToString("HH:mm", CultureInfo.InvariantCulture);
         return local.ToString("yyyy/M/d", CultureInfo.InvariantCulture);
+    }
+
+    private static string FormatClock(double seconds)
+    {
+        var span = TimeSpan.FromSeconds(Math.Max(0, seconds));
+        return span.TotalHours >= 1
+            ? $"{(int)span.TotalHours}:{span.Minutes:00}:{span.Seconds:00}"
+            : $"{span.Minutes}:{span.Seconds:00}";
     }
 }

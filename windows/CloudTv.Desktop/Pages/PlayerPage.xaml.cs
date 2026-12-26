@@ -33,6 +33,7 @@ public sealed partial class PlayerPage : Page
     private bool _settingTrackCombos;
     private bool _autoSubtitleTried;
     private bool _autoSubtitleLoaded;
+    private DateTime _lastProgressSavedAt = DateTime.MinValue;
     private double _subtitleDelay;
     private IReadOnlyList<OnlineSubtitle> _onlineSubtitles = [];
 
@@ -92,6 +93,7 @@ public sealed partial class PlayerPage : Page
         _hasFirstFrame = false;
         _autoSubtitleTried = false;
         _autoSubtitleLoaded = false;
+        _lastProgressSavedAt = DateTime.MinValue;
         _subtitleDelay = 0;
 
         _updatingSlider = true;
@@ -200,6 +202,8 @@ public sealed partial class PlayerPage : Page
             LoadingTitle.Text = "正在缓冲画面…";
             LoadingDetail.Text = $"文件：{Path.GetFileName(session.FileName)}\nmpv 正在读取片源，请稍候…";
 
+            var previous = FindPreviousHistory(request);
+            var resumeSeconds = ResolveResumeSeconds(previous);
             App.Store.RecordPlayback(new HistoryRecord
             {
                 MediaId = request.Media.Id,
@@ -209,10 +213,13 @@ public sealed partial class PlayerPage : Page
                 SizeText = request.Source.SizeText,
                 Season = request.Season,
                 Episode = request.Episode,
+                PositionSeconds = resumeSeconds,
+                DurationSeconds = previous?.DurationSeconds ?? 0,
                 WatchedAt = DateTimeOffset.Now,
             });
 
             StartTimer(generation, cts.Token);
+            await TryResumePlaybackAsync(mpv, resumeSeconds, cts.Token);
         }
         catch (OperationCanceledException)
         {
@@ -295,6 +302,8 @@ public sealed partial class PlayerPage : Page
         _mpv = mpv;
         LoadingTitle.Text = "正在缓冲画面…";
         LoadingDetail.Text = $"文件：{Path.GetFileName(fileName)}\nmpv 正在读取{providerLabel}片源，请稍候…";
+        var previous = FindPreviousHistory(request);
+        var resumeSeconds = ResolveResumeSeconds(previous);
         App.Store.RecordPlayback(new HistoryRecord
         {
             MediaId = request.Media.Id,
@@ -304,10 +313,56 @@ public sealed partial class PlayerPage : Page
             SizeText = request.Source.SizeText,
             Season = request.Season,
             Episode = request.Episode,
+            PositionSeconds = resumeSeconds,
+            DurationSeconds = previous?.DurationSeconds ?? 0,
             WatchedAt = DateTimeOffset.Now,
         });
 
         StartTimer(generation, token);
+        await TryResumePlaybackAsync(mpv, resumeSeconds, token);
+    }
+
+    private static HistoryRecord? FindPreviousHistory(PlaybackStartRequest request) =>
+        App.Store.State.History.FirstOrDefault(record =>
+            record.MediaId.Equals(request.Media.Id, StringComparison.OrdinalIgnoreCase) &&
+            record.Season == request.Season && record.Episode == request.Episode);
+
+    private static double ResolveResumeSeconds(HistoryRecord? previous)
+    {
+        if (previous is null || previous.PositionSeconds < 15)
+        {
+            return 0;
+        }
+
+        if (previous.DurationSeconds > 0 && previous.PositionSeconds > previous.DurationSeconds - 15)
+        {
+            return 0;
+        }
+
+        return previous.PositionSeconds;
+    }
+
+    private async Task TryResumePlaybackAsync(MpvPlaybackSession mpv, double seconds, CancellationToken token)
+    {
+        if (seconds < 15)
+        {
+            return;
+        }
+
+        try
+        {
+            await Task.Delay(350, token);
+            await mpv.SeekAsync(seconds);
+            StatusText.Text = $"已从上次位置 {FormatTime(seconds)} 继续播放";
+            App.Log($"Resume playback at {seconds:0.0}s");
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            App.Log("Resume playback failed: " + ex.Message);
+        }
     }
 
     private void ApplyTorrentStatus(TorrentStatus status)
@@ -401,6 +456,15 @@ public sealed partial class PlayerPage : Page
         if (position > 0.05 || duration > 0)
         {
             MarkPlaying();
+        }
+
+        if (_request is { } historyRequest &&
+            duration > 0 && position > 0 &&
+            DateTime.UtcNow - _lastProgressSavedAt >= TimeSpan.FromSeconds(4))
+        {
+            _lastProgressSavedAt = DateTime.UtcNow;
+            App.Store.UpdatePlaybackProgress(
+                historyRequest.Media.Id, historyRequest.Season, historyRequest.Episode, position, duration);
         }
 
         var snapshot = _torrentSession?.Snapshot();

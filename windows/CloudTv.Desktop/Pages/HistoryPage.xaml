@@ -46,6 +46,10 @@
                             FontSize="11.5"
                             Foreground="{StaticResource TextTertiaryBrush}"
                             TextTrimming="CharacterEllipsis" />
+                        <TextBlock
+                            Text="{x:Bind ProgressLabel}"
+                            FontSize="11.5"
+                            Foreground="{StaticResource AccentBrush}" />
                     </StackPanel>
 
                     <Button

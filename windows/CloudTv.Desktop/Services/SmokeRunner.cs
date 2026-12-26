@@ -350,6 +350,11 @@ public static class SmokeRunner
                             "真实播放写入历史记录",
                             App.Store.State.History.Any(record => record.MediaId == sintel.Id),
                             $"history={App.Store.State.History.Count}"));
+                        var progressRecord = App.Store.State.History.FirstOrDefault(record => record.MediaId == sintel.Id);
+                        checks.Add(new Check(
+                            "播放进度写入历史记录",
+                            progressRecord is not null && progressRecord.PositionSeconds > 0.5 && progressRecord.DurationSeconds > 0,
+                            $"position={progressRecord?.PositionSeconds:0.0}s duration={progressRecord?.DurationSeconds:0.0}s"));
                     }
                 }
             }

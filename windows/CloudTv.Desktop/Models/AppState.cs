@@ -20,6 +20,8 @@ public sealed class HistoryRecord
     public string SizeText { get; set; } = string.Empty;
     public int Season { get; set; }
     public int Episode { get; set; }
+    public double PositionSeconds { get; set; }
+    public double DurationSeconds { get; set; }
     public DateTimeOffset WatchedAt { get; set; }
 }
 

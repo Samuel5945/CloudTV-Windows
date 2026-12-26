@@ -49,6 +49,23 @@ public sealed class LocalStore
         Save();
     }
 
+    public void UpdatePlaybackProgress(string mediaId, int season, int episode, double position, double duration)
+    {
+        var record = State.History.FirstOrDefault(item =>
+            item.MediaId.Equals(mediaId, StringComparison.OrdinalIgnoreCase) &&
+            item.Season == season && item.Episode == episode);
+        if (record is null ||
+            (Math.Abs(record.PositionSeconds - position) < 0.2 &&
+             Math.Abs(record.DurationSeconds - duration) < 0.2))
+        {
+            return;
+        }
+
+        record.PositionSeconds = position;
+        record.DurationSeconds = duration;
+        Save();
+    }
+
     public void ClearHistory()
     {
         State.History.Clear();

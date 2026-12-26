@@ -796,14 +796,17 @@ public sealed partial class DetailPage : Page
 
     internal async Task<int> LoadFirstCloudShareFilesForSmokeAsync()
     {
-        var share = (CloudShareRepeater.ItemsSource as IEnumerable<CloudShare>)?.FirstOrDefault();
-        if (share is null)
+        var shares = (CloudShareRepeater.ItemsSource as IEnumerable<CloudShare>)?.ToList() ?? [];
+        foreach (var share in shares.OrderBy(item => item.Provider == "quark" ? 0 : 1))
         {
-            return 0;
+            await LoadCloudFilesAsync(share);
+            if (CloudShareFileCountForSmoke > 0)
+            {
+                return CloudShareFileCountForSmoke;
+            }
         }
 
-        await LoadCloudFilesAsync(share);
-        return CloudShareFileCountForSmoke;
+        return 0;
     }
 
     internal int CloudShareFileCountForSmoke =>
