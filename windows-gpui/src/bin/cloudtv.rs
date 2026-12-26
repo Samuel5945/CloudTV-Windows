@@ -12,10 +12,12 @@ use cloudtv_next::text_input::{self, TextInput};
 use cloudtv_next::tmdb;
 use cloudtv_next::torrent::TorrentPlayback;
 use gpui::{
-    AnyElement, App, Bounds, ClickEvent, Context, Entity, FontWeight, SharedString, Window,
-    WindowBounds, WindowOptions, canvas, div, prelude::*, px, rgb, size,
+    AnyElement, App, Bounds, ClickEvent, Context, Entity, FontWeight, ObjectFit, SharedString,
+    Window, WindowBounds, WindowOptions, canvas, div, img, prelude::*, px, rgb, size,
 };
 use gpui_platform::application;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
 const BG: u32 = 0x070d17;
 const SIDEBAR: u32 = 0x0b1422;
@@ -94,6 +96,7 @@ struct CloudTv {
     playback_episode: i32,
     last_saved_position: f64,
     player_resumed_from: Option<f64>,
+    poster_paths: HashMap<String, PathBuf>,
 }
 
 impl CloudTv {
@@ -149,6 +152,7 @@ impl CloudTv {
             playback_episode: 0,
             last_saved_position: 0.0,
             player_resumed_from: None,
+            poster_paths: HashMap::new(),
         };
         app.load_discover(cx);
         app
@@ -175,6 +179,7 @@ impl CloudTv {
                         this.movies = movies;
                         this.series = series;
                         this.error = None;
+                        this.spawn_poster_downloads(cx);
                     }
                     Err(error) => {
                         this.error = Some(format!("{error:#}"));
@@ -184,6 +189,45 @@ impl CloudTv {
             });
         })
         .detach();
+    }
+
+    fn spawn_poster_downloads(&mut self, cx: &mut Context<Self>) {
+        let mut urls: Vec<String> = self
+            .movies
+            .iter()
+            .take(18)
+            .chain(self.series.iter().take(18))
+            .chain(self.search_results.iter().take(36))
+            .map(|item| item.poster_url.clone())
+            .filter(|url| !url.trim().is_empty())
+            .collect();
+        urls.sort();
+        urls.dedup();
+        let root = self.store.root.clone();
+        for url in urls {
+            if self.poster_paths.contains_key(&url) {
+                continue;
+            }
+            let path = poster_cache_file(&root, &url);
+            if path.is_file() {
+                self.poster_paths.insert(url, path);
+                continue;
+            }
+            let root_for_task = root.clone();
+            let url_for_task = url.clone();
+            let task = cx.background_spawn(async move {
+                fetch_and_cache_poster(&root_for_task, &url_for_task)
+            });
+            cx.spawn(async move |this, cx| {
+                if let Ok((url, path)) = task.await {
+                    let _ = this.update(cx, |this, cx| {
+                        this.poster_paths.insert(url, path);
+                        cx.notify();
+                    });
+                }
+            })
+            .detach();
+        }
     }
 
     fn load_search(&mut self, cx: &mut Context<Self>) {
@@ -213,6 +257,7 @@ impl CloudTv {
                         items.truncate(36);
                         this.search_results = items;
                         this.search_error = None;
+                        this.spawn_poster_downloads(cx);
                     }
                     Err(error) => {
                         this.search_results.clear();
@@ -1026,6 +1071,29 @@ impl CloudTv {
         for item in items.iter().take(18) {
             let id = item.id.clone();
             let accent = 0x1c3350u32.wrapping_add((item.title.len() as u32 * 13) % 0x001a2233);
+            let poster = self.poster_paths.get(&item.poster_url).cloned();
+            let mut art = div()
+                .w_full()
+                .h(px(224.))
+                .rounded_lg()
+                .bg(rgb(accent))
+                .border_1()
+                .border_color(rgb(0x1c2d48))
+                .overflow_hidden();
+            if let Some(path) = poster {
+                art = art.child(img(path).size_full().object_fit(ObjectFit::Cover));
+            } else {
+                art = art.flex().items_end().p_3().child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(ACCENT))
+                        .bg(rgb(0x0a1525))
+                        .rounded_md()
+                        .px_2()
+                        .py_1()
+                        .child(item.kind_label()),
+                );
+            }
             grid = grid.child(
                 div()
                     .id(SharedString::from(format!("card-{}", item.id)))
@@ -1035,28 +1103,7 @@ impl CloudTv {
                     .gap_1()
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_detail(&id, cx)))
-                    .child(
-                        div()
-                            .w_full()
-                            .h(px(224.))
-                            .rounded_lg()
-                            .bg(rgb(accent))
-                            .border_1()
-                            .border_color(rgb(0x1c2d48))
-                            .flex()
-                            .items_end()
-                            .p_3()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(rgb(ACCENT))
-                                    .bg(rgb(0x0a1525))
-                                    .rounded_md()
-                                    .px_2()
-                                    .py_1()
-                                    .child(item.kind_label()),
-                            ),
-                    )
+                    .child(art)
                     .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(rgb(TEXT)).child(item.title.clone()))
                     .child(div().text_xs().text_color(rgb(MUTED)).child(item.card_meta())),
             );
@@ -2117,6 +2164,43 @@ impl CloudTv {
         }
         root.into_any_element()
     }
+}
+
+fn poster_cache_file(root: &Path, url: &str) -> PathBuf {
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    for byte in url.as_bytes() {
+        hash ^= *byte as u64;
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    let extension = if url.to_ascii_lowercase().contains(".png") {
+        "png"
+    } else {
+        "jpg"
+    };
+    root.join("poster-cache")
+        .join(format!("{hash:016x}.{extension}"))
+}
+
+fn fetch_and_cache_poster(root: &Path, url: &str) -> anyhow::Result<(String, PathBuf)> {
+    let client = tmdb::http_client()?;
+    let response = client.get(url).send()?.error_for_status()?;
+    let bytes = response.bytes()?;
+    if bytes.len() < 512 {
+        return Err(anyhow::anyhow!("海报响应过小"));
+    }
+    let path = poster_cache_file(root, url);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let temp = path.with_extension(format!("tmp-{}", std::process::id()));
+    std::fs::write(&temp, &bytes)?;
+    if let Err(error) = std::fs::rename(&temp, &path) {
+        let _ = std::fs::remove_file(&temp);
+        if !path.is_file() {
+            return Err(error.into());
+        }
+    }
+    Ok((url.to_string(), path))
 }
 
 fn format_clock(seconds: f64) -> String {

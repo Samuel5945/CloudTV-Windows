@@ -148,3 +148,10 @@ cargo run --manifest-path .\windows-gpui\Cargo.toml --bin cloudtv-next
 - 自动续播（已接）：开始播放时如果同一 `mediaId + season + episode` 的历史进度 ≥5 秒且未到 95%，通过 mpv IPC 发送绝对 seek；播放页显示「已从 0:05 继续播放」。实测再次 `cloudtv-next --play sintel_trailer.mp4` 从 0:05 起播，8 秒后画面进度 0:13、state 里保存 `positionSeconds 10.625`。截图 `docs/rewrite-resume.png`。
 
 ![CloudTV Next 从历史进度续播](docs/rewrite-resume.png)
+
+### UI/UX：真实 TMDB 海报（已接）
+
+- 发现页和搜索结果卡片现在会后台下载 TMDB 的 `posterUrl` 到 `<数据目录>/poster-cache/`（内容无关的 FNV 文件名 + 图片扩展名），并用 GPUI `img(PathBuf)` + `ObjectFit::Cover` 直接渲染；未下载/失败时仍显示原来的色块和影片类型徽标。
+- 下载不阻塞界面；首批 36 张海报已实测显示（`docs/rewrite-posters.png`）。卡片从纯色块变成真实海报后，发现页/搜索结果页的观感明显更接近成品。
+
+![CloudTV Next 发现页真实海报](docs/rewrite-posters.png)
