@@ -135,3 +135,8 @@ cargo run --manifest-path .\windows-gpui\Cargo.toml --bin cloudtv-next
 - 坦白限制：**新建转存**的 save/task 路径是从 C# 原样移植、已编译但尚未实际写盘验证（避免未经确认往用户网盘写入大文件）；百度网盘分享、Rust 自带登录窗口仍缺。`cargo test --lib` 当前 **8 passed, 4 ignored**（ignored 里增加了云分享搜索/复用两条网络探针）。
 
 ![重写版夸克云分享文件列表](docs/rewrite-cloud-share-files.png)
+
+### 设置页来源开关（已可编辑）
+
+- 设置页的 Torrentio、Knaben、夸克云分享搜索三个来源开关现在可以点击切换，并立即写入 `state.json`；下一次片源查询/云分享搜索会使用新的设置。
+- 其余设置（硬件解码、自动播放、播放速度/音量）目前只读，等待后续接入。

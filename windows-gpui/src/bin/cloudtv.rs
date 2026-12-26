@@ -39,6 +39,13 @@ enum Page {
     Player,
 }
 
+#[derive(Clone, Copy)]
+enum SettingToggle {
+    Torrentio,
+    Knaben,
+    QuarkShares,
+}
+
 struct CloudTv {
     page: Page,
     store: StateStore,
@@ -209,6 +216,13 @@ impl CloudTv {
     }
 
     fn load_shares(&mut self, cx: &mut Context<Self>) {
+        if !self.store.state.settings.search_quark_shares {
+            self.share_error = Some(
+                "设置里已关闭「搜索夸克云分享」；到设置打开后再试。".to_string(),
+            );
+            cx.notify();
+            return;
+        }
         let keyword = self.share_keyword.trim().to_string();
         if keyword.is_empty() {
             self.share_error = Some("没有可搜索的片名。".to_string());
@@ -683,6 +697,22 @@ impl CloudTv {
             Page::Detail
         } else {
             Page::Home
+        };
+        cx.notify();
+    }
+
+    fn toggle_setting(&mut self, key: SettingToggle, cx: &mut Context<Self>) {
+        let settings = &mut self.store.state.settings;
+        match key {
+            SettingToggle::Torrentio => settings.enable_torrentio = !settings.enable_torrentio,
+            SettingToggle::Knaben => settings.enable_knaben = !settings.enable_knaben,
+            SettingToggle::QuarkShares => {
+                settings.search_quark_shares = !settings.search_quark_shares
+            }
+        }
+        self.notice = match self.store.save() {
+            Ok(()) => Some("设置已保存".to_string()),
+            Err(error) => Some(format!("设置保存失败：{error}")),
         };
         cx.notify();
     }
@@ -1659,7 +1689,7 @@ impl CloudTv {
             .child(list)
     }
 
-    fn render_settings(&self) -> impl IntoElement {
+    fn render_settings(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let s = &self.store.state.settings;
         div()
             .flex()
@@ -1668,6 +1698,34 @@ impl CloudTv {
             .child(div().text_3xl().font_weight(FontWeight::BOLD).text_color(rgb(TEXT)).child("设置"))
             .child(div().text_sm().text_color(rgb(MUTED)).child("CloudTV Next for Windows · Rust + GPUI 重写"))
             .child(div().text_sm().text_color(rgb(MUTED)).child(format!("数据目录：{}", self.store.root.display())))
+            .child(div().text_sm().text_color(rgb(ACCENT)).child(self.notice.clone().unwrap_or_default()))
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(rgb(TEXT))
+                    .child("片源与搜索来源（点击切换，立即保存）"),
+            )
+            .child(settings_toggle(
+                cx,
+                SettingToggle::Torrentio,
+                "Torrentio 磁力来源",
+                "免费磁力兜底候选来源之一",
+                s.enable_torrentio,
+            ))
+            .child(settings_toggle(
+                cx,
+                SettingToggle::Knaben,
+                "Knaben 磁力来源",
+                "免费磁力兜底候选来源之一",
+                s.enable_knaben,
+            ))
+            .child(settings_toggle(
+                cx,
+                SettingToggle::QuarkShares,
+                "夸克云分享搜索",
+                "影片详情页的「搜索夸克云分享」",
+                s.search_quark_shares,
+            ))
             .child(
                 div()
                     .rounded_lg()
@@ -1680,11 +1738,10 @@ impl CloudTv {
                     .text_color(rgb(TEXT))
                     .child(format!("硬件解码：{}", if s.hardware_decoding { "开" } else { "关" }))
                     .child(format!("自动播放：{}", if s.auto_play { "开" } else { "关" }))
-                    .child(format!("磁力优先来源：Torrentio {} / Knaben {}", s.enable_torrentio, s.enable_knaben))
                     .child(format!("片源优先：{}", if s.prefer_cloud_sources { "网盘优先" } else { "磁力优先（旧的；新策略为网盘/直链优先）" }))
                     .child(format!("播放速度：{:.2}× · 音量：{:.0}%", s.playback_speed, s.playback_volume)),
             )
-            .child(div().text_xs().text_color(rgb(FAINT)).child("设置编辑、网盘登录与片源接入将在后续阶段补齐。"))
+            .child(div().text_xs().text_color(rgb(FAINT)).child("来源开关会写入 state.json 并在下一次查询片源/云分享时生效；硬件解码、音量/速度与网盘登录窗口仍在后续接入。"))
     }
 }
 
@@ -1942,6 +1999,48 @@ fn format_clock(seconds: f64) -> String {
     }
 }
 
+fn settings_toggle(
+    cx: &mut Context<CloudTv>,
+    key: SettingToggle,
+    label: &'static str,
+    detail: &'static str,
+    enabled: bool,
+) -> impl IntoElement {
+    div()
+        .id(SharedString::from(format!("setting-{label}")))
+        .rounded_lg()
+        .bg(rgb(PANEL))
+        .border_1()
+        .border_color(if enabled { rgb(0x1c5d85) } else { rgb(0x1c2d48) })
+        .px_4()
+        .py_3()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap_3()
+        .cursor_pointer()
+        .hover(|style| style.bg(rgb(PANEL_HOVER)))
+        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_setting(key, cx)))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(div().text_sm().text_color(rgb(TEXT)).child(label))
+                .child(div().text_xs().text_color(rgb(MUTED)).child(detail)),
+        )
+        .child(
+            div()
+                .px_3()
+                .py_1()
+                .rounded_md()
+                .bg(if enabled { rgb(ACCENT_BG) } else { rgb(PANEL_HOVER) })
+                .text_xs()
+                .text_color(if enabled { rgb(ACCENT) } else { rgb(MUTED) })
+                .child(if enabled { "已开启" } else { "已关闭" }),
+        )
+}
+
 impl Render for CloudTv {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let content = match self.page {
@@ -1950,7 +2049,7 @@ impl Render for CloudTv {
             Page::Cloud => self.render_cloud(cx),
             Page::Favorites => self.render_favorites().into_any_element(),
             Page::History => self.render_history().into_any_element(),
-            Page::Settings => self.render_settings().into_any_element(),
+            Page::Settings => self.render_settings(cx).into_any_element(),
             Page::Detail => self.render_detail(cx),
             Page::Player => self.render_player(cx),
         };
