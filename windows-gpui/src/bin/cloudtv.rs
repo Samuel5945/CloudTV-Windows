@@ -153,6 +153,7 @@ struct CloudTv {
     subtitle_message: Option<String>,
     subtitle_delay: f64,
     subtitle_generation: u64,
+    subtitle_page: usize,
 }
 
 impl CloudTv {
@@ -237,6 +238,7 @@ impl CloudTv {
             subtitle_message: None,
             subtitle_delay: 0.0,
             subtitle_generation: 0,
+            subtitle_page: 0,
         };
         app.load_discover(cx);
         app
@@ -1851,6 +1853,7 @@ impl CloudTv {
                         } else {
                             None
                         };
+                        this.subtitle_page = 0;
                         this.subtitle_results = results;
                         this.subtitle_error = None;
                         if let Some(index) = auto_index {
@@ -1986,6 +1989,7 @@ impl CloudTv {
         }
         self.subtitle_generation = self.subtitle_generation.wrapping_add(1);
         self.subtitle_results.clear();
+        self.subtitle_page = 0;
         self.subtitle_loading = false;
         self.subtitle_error = None;
         self.subtitle_message = None;
@@ -4016,22 +4020,26 @@ impl CloudTv {
                 .child(div().text_xs().text_color(rgb(ACCENT)).child(message.clone()));
         }
         let mut subtitle_rows = div().flex().flex_col().gap_1();
-        if !self.subtitle_results.is_empty() {
+        let page_size = 3usize;
+        let total_subtitles = self.subtitle_results.len();
+        let page_count = total_subtitles.div_ceil(page_size).max(1);
+        let page = self.subtitle_page.min(page_count.saturating_sub(1));
+        let page_start = page * page_size;
+        let page_end = (page_start + page_size).min(total_subtitles);
+        if total_subtitles > 0 {
             subtitle_rows = subtitle_rows.child(div().text_xs().text_color(rgb(FAINT)).child(
                 format!(
-                    "共 {} 条 · 按中文优先 · 分辨率/版本/资源名匹配度排序 · 列表内可滚动",
-                    self.subtitle_results.len()
+                    "共 {} 条 · 按中文优先 · 分辨率/版本/资源名匹配度排序 · 每页 {} 条",
+                    total_subtitles, page_size
                 ),
             ));
         }
         let mut subtitle_list = div()
-            .id("subtitle-results-scroll")
             .flex()
             .flex_col()
-            .gap_1()
-            .max_h(px(255.))
-            .overflow_y_scroll();
-        for (index, subtitle) in self.subtitle_results.iter().enumerate() {
+            .gap_1();
+        for index in page_start..page_end {
+            let subtitle = &self.subtitle_results[index];
             let mut label = subtitle.display_text();
             if index == 0 {
                 label = format!("推荐 · {label}");
@@ -4070,6 +4078,55 @@ impl CloudTv {
             );
         }
         subtitle_rows = subtitle_rows.child(subtitle_list);
+        if page_count > 1 {
+            subtitle_rows = subtitle_rows.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .id("subtitle-prev")
+                            .px_2()
+                            .py_1()
+                            .rounded_md()
+                            .bg(if page > 0 { rgb(PANEL_HOVER) } else { rgb(PANEL) })
+                            .text_xs()
+                            .text_color(if page > 0 { rgb(TEXT) } else { rgb(FAINT) })
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                this.subtitle_page = this.subtitle_page.saturating_sub(1);
+                                cx.notify();
+                            }))
+                            .child("‹ 上一页"),
+                    )
+                    .child(div().text_xs().text_color(rgb(MUTED)).child(format!(
+                        "第 {}/{} 页 · 共 {} 条",
+                        page + 1,
+                        page_count,
+                        total_subtitles
+                    )))
+                    .child(
+                        div()
+                            .id("subtitle-next")
+                            .px_2()
+                            .py_1()
+                            .rounded_md()
+                            .bg(if page + 1 < page_count { rgb(PANEL_HOVER) } else { rgb(PANEL) })
+                            .text_xs()
+                            .text_color(if page + 1 < page_count { rgb(TEXT) } else { rgb(FAINT) })
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                let pages = this.subtitle_results.len().div_ceil(3).max(1);
+                                if this.subtitle_page + 1 < pages {
+                                    this.subtitle_page += 1;
+                                }
+                                cx.notify();
+                            }))
+                            .child("下一页 ›"),
+                    ),
+            );
+        }
         root = root.child(subtitle_panel.child(subtitle_rows));
         root.into_any_element()
     }
