@@ -2,6 +2,8 @@
 
 真正可用的 Windows 客户端。`0.1.0` 的演示片源已经换成 **真实的 TMDB 中文元数据搜索、真实的免费磁力搜索、真实的 P2P 边下边播和嵌入的 mpv 播放内核**；`0.3.0` 加了片源来源管理和字幕 / 音轨控制；`0.4.0` 加了 PanSou 公开网盘分享搜索（夸克网盘 / 百度网盘）和每个网盘的独立开关；`0.5.0` 可以在网盘分享上「查看文件」，匿名解析夸克的实际视频文件列表；`0.6.0` 加了夸克 / 百度网盘的内嵌 WebView2 扫码登录窗口，登录会话 cookie 保存本机，并可在播放页搜索 OpenSubtitles 在线字幕；`0.7.0` 把夸克分享文件的真实「转存 → 获取下载地址 → 本机 Range 中转 → mpv 播放」接进界面。
 
+下载：**[Windows 版 0.7.0 安装包](https://github.com/Samuel5945/CloudTV/releases/latest)**（`CloudTV-Setup-0.7.0-x64.exe`，或 `CloudTV-win-x64.zip` 免安装）。
+
 ![CloudTV for Windows 0.7.0 预览](artifacts/preview.jpg)
 
 ## 0.7.0 已经可用
@@ -29,7 +31,7 @@
 
 ### 打包版（推荐）
 
-解压 `windows/dist/CloudTV-win-x64.zip`，双击 `CloudTv.exe`。这是 x64、自包含的 WinUI 3 应用，不需要另装 .NET；需要 Windows 10 1809 或更高版本。本次实际验证环境是 Windows 10 22H2（19045）x64。
+从 [Windows Release](https://github.com/Samuel5945/CloudTV/releases/latest) 下载 `CloudTV-Setup-0.7.0-x64.exe` 安装；或者下载 `CloudTV-win-x64.zip` 解压后双击 `CloudTv.exe`。这是 x64、自包含的 WinUI 3 应用，不需要另装 .NET；需要 Windows 10 1809 或更高版本。本次实际验证环境是 Windows 10 22H2（19045）x64。
 
 也可以运行 `windows/dist/CloudTV-Setup-0.7.0-x64.exe` 安装：向导里有「安装位置」页，可选任意当前用户有写权限的目录（默认 `%LOCALAPPDATA%\Programs\CloudTV`，无需管理员权限）；可勾选桌面 / 开始菜单快捷方式。安装/升级前会自动尝试关闭正在运行的 CloudTV；所选文件夹若不是空文件夹、也不是已有的 CloudTV 安装，会被拒绝，避免卸载时误删其他文件。卸载器在安装目录，也会登记到 Windows「应用和功能」；卸载会移除程序文件、快捷方式和登记。交互式卸载会询问是否同时删除 `%LOCALAPPDATA%\CloudTV` 下的登录会话、收藏、历史、设置、缓存和日志（默认保留）；静默卸载 `/S` 同样保留数据，需要清空请手动删除该目录。安装器未签名，SmartScreen 可能提示。
 
