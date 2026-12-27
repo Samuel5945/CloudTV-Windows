@@ -1,24 +1,23 @@
-# CloudTV Next — Rust + GPUI Windows 客户端（分支 `cloudtv-next`）
+# NovaPlay — Rust + GPUI Windows 播放器
 
-> 这是与旧 Windows 端（`main` 分支的 `windows/`，C# + WinUI）区分开的新分支/新产品名。应用名 **CloudTV Next**，二进制 `cloudtv-next`，工程目录仍是 `windows-gpui/`。旧端代码不改；数据目录暂时复用 `%LOCALAPPDATA%\CloudTV` 以继承旧端的状态和 DPAPI 网盘会话。
+**NovaPlay** 是一个独立的 Rust + GPUI 影视播放器：夸克 / 百度网盘与直链优先、磁力兜底，内置 OpenSubtitles 字幕匹配、播放进度续播与安装包。项目由旧 CloudTV Next 的 Rust 部分拆分并重命名而来，不再使用 CloudTV 品牌，也不包含旧 C# 客户端。
 
-这是 `windows/`（C# + WinUI 3）之外的隔离试验工程，按 2026-12-26 的方向先验证两件事再决定是否重写：
+- 二进制：`novaplay.exe`（IME spike：`novaplay-ime-spike`）
+- 源码与打包脚本全部位于本仓库根目录
+- 数据目录：`%LOCALAPPDATA%\NovaPlay`；首次启动会把旧客户端 `%LOCALAPPDATA%\CloudTV` 中的 `state.json` / `cloud-session.json` / 海报与字幕缓存复制到新目录（不修改旧目录）
+- 兼容性：旧解码所需的 DPAPI entropy 与百度网盘已有 `/CloudTV` 转存目录保留原名，只用于兼容已有数据
+- 图标：`docs/novaplay-icon.png`、`installer/app.ico`（由 `tools/make_icon.py` 生成）
 
-1. GPUI 在 Windows 上能否用中文 IME 正常输入；
-2. mpv 画面能否嵌入 GPUI 窗口，并且全屏/键盘焦点不出问题。
-
-**结论：两个 spike 都通过。** 下一步可以按 Rust + GPUI 重写；磁力改为网盘/直链优先、磁力兜底（不再把边下边播当主路径）。
-
-工具链：Rust 1.101.0（workspace-local `.tvcloud-build\rust` 安装，未改系统 PATH）、GPUI 0.3.0、`raw-window-handle` 0.6。
+工具链：Rust 1.101.0（MSVC）、GPUI 0.3.0、`raw-window-handle` 0.6。下面的早期 spike 记录保留作实现参考，文件名中的 `windows-gpui` 目录在新项目中已变为仓库根目录。
 
 ## Spike 1：中文 IME 输入
 
-IME spike 程序 `cloudtv-ime-spike` 是 GPUI 0.3.0 的 `examples/input.rs` 适配（放入 `src/text_input.rs`），窗口里是一个原生绘制的文本输入框。
+IME spike 程序 `novaplay-ime-spike` 是 GPUI 0.3.0 的 `examples/input.rs` 适配（放入 `src/text_input.rs`），窗口里是一个原生绘制的文本输入框。
 
 运行：
 
 ```powershell
-cargo run --manifest-path .\windows-gpui\Cargo.toml --bin cloudtv-ime-spike
+cargo run --manifest-path .\Cargo.toml --bin novaplay-ime-spike
 ```
 
 实测（Microsoft Pinyin，Windows 10 22H2）：
@@ -36,9 +35,9 @@ GPUI Windows 后端的事件循环里确实处理了 `WM_IME_STARTCOMPOSITION` /
 `src/bin/video_spike.rs` 用 `raw-window-handle` 从 GPUI `Window` 取到 Win32 HWND，在窗口内创建一个自身不接收输入的 `STATIC` 子窗口，把 `--wid=<child>` 交给随项目现有的 `mpv.exe`，用本项目现有的 `mpv.exe` 播放 Sintel 预告片；GPUI 用 `canvas` 的 prepaint bounds 把子窗口同步到视频占位区域。
 
 ```powershell
-cargo run --manifest-path .\windows-gpui\Cargo.toml --bin video_spike -- `
-  "$env:LOCALAPPDATA\CloudTV\mpv\mpv.exe" `
-  "windows\CloudTv.Desktop\Assets\Media\sintel_trailer.mp4"
+cargo run --manifest-path .\Cargo.toml --bin video_spike -- `
+  "$env:LOCALAPPDATA\NovaPlay\mpv\mpv.exe" `
+  "windows\NovaPlay.Desktop\Assets\Media\sintel_trailer.mp4"
 ```
 
 实测：
@@ -60,17 +59,17 @@ cargo run --manifest-path .\windows-gpui\Cargo.toml --bin video_spike -- `
 
 ## 重写进度：应用骨架
 
-新的 `cloudtv` 二进制（`src/bin/cloudtv.rs`）已经不是 spike，是重写版客户端的第一块骨架：
+新的 `novaplay` 二进制（`src/bin/novaplay.rs`）已经不是 spike，是重写版客户端的第一块骨架：
 
 - 左侧栏（发现 / 搜索 / 收藏 / 历史 / 设置）与页面切换；没有旧版的版本角标和底部「Windows 可用版」卡片；
 - 发现页在 `cx.background_spawn` 里真实请求 TMDB 中文 addon 的 `tmdb.top`，电影和剧集卡片来自线上（截图 `docs/rewrite-home-shell.png`）；加载失败会显示错误而不是卡住；
-- 点击卡片进入详情占位页，可收藏/取消收藏；收藏和历史读的是与 C# 版相同结构、同一个 `%LOCALAPPDATA%\CloudTV\state.json`（测试时用 `CLOUDTV_DATA_ROOT` 隔离），收藏、按集历史、损坏回退到 `.bak` 都有 Rust 单测；
+- 点击卡片进入详情占位页，可收藏/取消收藏；收藏和历史读的是与 C# 版相同结构、同一个 `%LOCALAPPDATA%\NovaPlay\state.json`（测试时用 `NOVAPLAY_DATA_ROOT` 隔离），收藏、按集历史、损坏回退到 `.bak` 都有 Rust 单测；
 - `src/lib.rs` 暴露 `models` / `state` / `tmdb` 三个无 UI 依赖的模块；`cargo test --lib` 4/4。
 
 运行新应用：
 
 ```powershell
-cargo run --manifest-path .\windows-gpui\Cargo.toml --bin cloudtv-next
+cargo run --manifest-path .\Cargo.toml --bin novaplay
 ```
 
 下面各节按接入顺序记录了后续进展（搜索、片源、播放页、磁力兜底播放）；**网盘 / 直链优先与登录转存仍在后续阶段**。
@@ -80,7 +79,7 @@ cargo run --manifest-path .\windows-gpui\Cargo.toml --bin cloudtv-next
 ### 搜索页（已接）
 
 - `src/text_input.rs` 现在同时是库模块：`TextInput::new(cx, placeholder)` / `.text()`，保留 GPUI 输入示例的选择、剪贴板和 Windows IME 路径；`text_input::bind_keys(cx)` 在应用启动时注册按键。
-- 搜索页有输入框 + 「搜索」按钮，按钮读取输入内容后走 `cloudtv_gpui::tmdb::search`（电影 + 剧集两个 TMDB addon 请求），结果显示为卡片，点卡片可进详情占位页。
+- 搜索页有输入框 + 「搜索」按钮，按钮读取输入内容后走 `novaplay_gpui::tmdb::search`（电影 + 剧集两个 TMDB addon 请求），结果显示为卡片，点卡片可进详情占位页。
 - 实测（截图 `docs/rewrite-search-results.png`）：在搜索框里输入「沙丘」、点搜索，出现《沙丘3》《沙丘》《沙丘2》《沙丘》(1984) 等 TMDB 实时结果。本轮搜索框内容的注入用的是 `WM_CHAR`；真正的微软拼音组合输入已在前面的 IME spike 里单独验证过。
 
 ![重写版搜索页](docs/rewrite-search-results.png)
@@ -99,7 +98,7 @@ cargo run --manifest-path .\windows-gpui\Cargo.toml --bin cloudtv-next
 
 - 新增 `src/player.rs`：创建 render-only 的 Win32 子窗口、以 `--wid` 启动 mpv.exe、经命名管道 JSON IPC 每 250 ms 读 `time-pos / duration / pause / eof-reached`；暂停/继续、±10 秒、全屏按钮和 250 ms 状态刷新已经接到 GPUI 播放页。
 - 进程归属：mpv 进入 `KILL_ON_JOB_CLOSE` 的 Job Object；退出播放页时 `PlayerHandle` Drop 会停掉 IPC worker、结束并等待 mpv、销毁子窗口。
-- 实测（截图 `docs/rewrite-player.png`）：`cloudtv-next --play <本地视频>` 打开播放页，Sintel 预告片正常显示；点「暂停」显示 `0:22 / 0:52 · 已暂停`，点「+10 秒」后变为 `0:32 / 0:52`（画面同时跳到新位置）；点「退出播放」后 `Get-Process mpv` 为空。`cargo test --lib` 仍是 7 passed + 1 ignored。
+- 实测（截图 `docs/rewrite-player.png`）：`novaplay --play <本地视频>` 打开播放页，Sintel 预告片正常显示；点「暂停」显示 `0:22 / 0:52 · 已暂停`，点「+10 秒」后变为 `0:32 / 0:52`（画面同时跳到新位置）；点「退出播放」后 `Get-Process mpv` 为空。`cargo test --lib` 仍是 7 passed + 1 ignored。
 - 当前输入：`--play <path>` 本地文件，或详情页候选的「磁力播放」（见下节）。网盘直链与 Range 服务后续已接入（见夸克网盘/云分享章节）；`cargo test --lib` 当前 14 passed + 9 ignored。
 
 ![重写版播放页](docs/rewrite-player.png)
@@ -116,7 +115,7 @@ cargo run --manifest-path .\windows-gpui\Cargo.toml --bin cloudtv-next
 
 ### 网盘优先：夸克网盘自有文件直链播放（已接）
 
-- 左侧栏新增「网盘」页。`src/cloud.rs` 读取与 C# 同路径的 `cloud-session.json`，用 Windows DPAPI（CurrentUser + `CloudTV.CloudSession.v1` entropy）解出夸克 cookie；文件列表走 `drive-pc.quark.cn/1/clouddrive/file/sort`，点击目录进入、可返回上一级/刷新，视频文件有「播放」按钮。**cookie 不出进程，也不写入命令行**。
+- 左侧栏新增「网盘」页。`src/cloud.rs` 读取与 C# 同路径的 `cloud-session.json`，用 Windows DPAPI（CurrentUser + `NovaPlay.CloudSession.v1` entropy）解出夸克 cookie；文件列表走 `drive-pc.quark.cn/1/clouddrive/file/sort`，点击目录进入、可返回上一级/刷新，视频文件有「播放」按钮。**cookie 不出进程，也不写入命令行**。
 - `quark_download_url` 调 `file/download` 拿临时播放地址。Quark 的 `data` 是数组——这是从 C# `FirstString` 移植时漏掉的第一处坑，已修复。
 - 新增 `src/cloud_stream.rs`：mpv 不直接访问 Quark 的 HTTPS 下载地址（本机 mpv/curl 会报该 CDN 的 CA 校验失败，又不能为此关闭 TLS 验证），而是访问 `http://127.0.0.1:<随机端口>/stream`；本地代理把 mpv 的 Range 请求转发给上游，并由 reqwest（系统 TLS）附带 Cookie/Referer。等价于 C# 版的 RangeHttpServer / HttpRangeStream 思路。
 - **实测**：`根目录 / TVCloud / 23a0174e7eb9` → 文件 `Interstellar ... 2160p UHD ... mkv`（70.22 GB）→ mpv 识别出 HEVC 4K + DTS/TrueHD，界面显示 `0:11 / 2:49:04` 且画面（华纳片头 + 中文字幕）正常出现。截图 `docs/rewrite-cloud-player.png`；文件列表截图 `docs/rewrite-cloud-files.png`。
@@ -145,16 +144,16 @@ cargo run --manifest-path .\windows-gpui\Cargo.toml --bin cloudtv-next
 
 - 本地 `--play`、夸克网盘自有文件、夸克云分享、磁力兜底四条播放路径开始播放时都会写入与 C# 同结构的 `HistoryRecord`（按 `mediaId + season + episode` 唯一）；播放器 ticker 每约 5 秒把 `time-pos / duration` 写入 `state.json`，退出播放或切换页面时再保存一次最后进度。
 - 历史页现在显示影片标题（找不到时用 id/本地文件名）、集数、`已播 / 时长`、来源；`--play` 实测 9 秒后 state 中有 1 条记录：`local:sintel_trailer.mp4`，`positionSeconds 5.208333`、`durationSeconds 52.208333`、`providerName 本地`。
-- 自动续播（已接）：开始播放时如果同一 `mediaId + season + episode` 的历史进度 ≥5 秒且未到 95%，通过 mpv IPC 发送绝对 seek；播放页显示「已从 0:05 继续播放」。实测再次 `cloudtv-next --play sintel_trailer.mp4` 从 0:05 起播，8 秒后画面进度 0:13、state 里保存 `positionSeconds 10.625`。截图 `docs/rewrite-resume.png`。
+- 自动续播（已接）：开始播放时如果同一 `mediaId + season + episode` 的历史进度 ≥5 秒且未到 95%，通过 mpv IPC 发送绝对 seek；播放页显示「已从 0:05 继续播放」。实测再次 `novaplay --play sintel_trailer.mp4` 从 0:05 起播，8 秒后画面进度 0:13、state 里保存 `positionSeconds 10.625`。截图 `docs/rewrite-resume.png`。
 
-![CloudTV Next 从历史进度续播](docs/rewrite-resume.png)
+![NovaPlay 从历史进度续播](docs/rewrite-resume.png)
 
 ### UI/UX：真实 TMDB 海报（已接）
 
 - 发现页和搜索结果卡片现在会后台下载 TMDB 的 `posterUrl` 到 `<数据目录>/poster-cache/`（内容无关的 FNV 文件名 + 图片扩展名），并用 GPUI `img(PathBuf)` + `ObjectFit::Cover` 直接渲染；未下载/失败时仍显示原来的色块和影片类型徽标。
 - 下载不阻塞界面；首批 36 张海报已实测显示（`docs/rewrite-posters.png`）。卡片从纯色块变成真实海报后，发现页/搜索结果页的观感明显更接近成品。
 
-![CloudTV Next 发现页真实海报](docs/rewrite-posters.png)
+![NovaPlay 发现页真实海报](docs/rewrite-posters.png)
 
 ### 在线字幕（OpenSubtitles，已接）
 
@@ -165,31 +164,31 @@ cargo run --manifest-path .\windows-gpui\Cargo.toml --bin cloudtv-next
 
 ### 百度网盘自有文件（已接）
 
-- `src/cloud.rs` 新增百度网盘 API：`list_baidu_folder`（`xpan/file?method=list`，路径式目录，含 `/` 与 `/CloudTV`）；`baidu_playback_url` 优先走 `api/mediainfo?type=VideoURL`，失败回退 `api/filemetas?dlink=1`，用独立 `cloud::resolve` 手动跟随最多 5 次 302 到签名地址。
+- `src/cloud.rs` 新增百度网盘 API：`list_baidu_folder`（`xpan/file?method=list`，路径式目录，含 `/` 与 `/NovaPlay`）；`baidu_playback_url` 优先走 `api/mediainfo?type=VideoURL`，失败回退 `api/filemetas?dlink=1`，用独立 `cloud::resolve` 手动跟随最多 5 次 302 到签名地址。
 - 网盘页新增「夸克网盘 / 百度网盘」两个标签。百度标签读取同一份 `cloud-session.json` 的 DPAPI `baidu` 会话，从 `/` 开始按路径进入目录；视频文件经本地 `LocalCloudStream` Range 代理（带上 `User-Agent: netdisk`）交给 mpv。首次范围请求曾 403，补上 `netdisk` UA 后正常。
-- 网络探针 `live_probe_baidu_own_files`：根目录 15 项、`/CloudTV` 4 个文件；对 `Blade Runner 2017 ... mkv` 解析到 `xafj-ct11.baidupcs.com` 签名地址，带 `Range: bytes=0-65535` 返回 `206`、`content-range: bytes 0-65535/79177968311`。
-- **UI 实测**：网盘页切「百度网盘」→ `根目录 / CloudTV` → 点《甄嬛传 S01E02》（1.74 GB）「播放」→ mpv 正常显示画面并到 `0:05 / 45:08`。截图 `docs/rewrite-baidu-player.png`，文件列表 `docs/rewrite-baidu-files.png`。
+- 网络探针 `live_probe_baidu_own_files`：根目录 15 项、`/NovaPlay` 4 个文件；对 `Blade Runner 2017 ... mkv` 解析到 `xafj-ct11.baidupcs.com` 签名地址，带 `Range: bytes=0-65535` 返回 `206`、`content-range: bytes 0-65535/79177968311`。
+- **UI 实测**：网盘页切「百度网盘」→ `根目录 / NovaPlay` → 点《甄嬛传 S01E02》（1.74 GB）「播放」→ mpv 正常显示画面并到 `0:05 / 45:08`。截图 `docs/rewrite-baidu-player.png`，文件列表 `docs/rewrite-baidu-files.png`。
 - 仍未接：百度**分享**搜索/解析/转存（目前只有百度自有文件播放）。
 
-![CloudTV Next 百度网盘自有文件播放](docs/rewrite-baidu-player.png)
+![NovaPlay 百度网盘自有文件播放](docs/rewrite-baidu-player.png)
 
-### 安装包（CloudTV Next 独立安装器）
+### 安装包（NovaPlay 独立安装器）
 
-- 新增 `installer/CloudTVNext.nsi` 和 `package.ps1`：`package.ps1` 构建 release `cloudtv-next.exe`，把 mpv 运行时（`mpv.exe`、`d3dcompiler_43.dll` 和许可证）放到 `mpv\`，附带 README/LICENSE，再用 NSIS 3 打包。
-- 输出：`windows-gpui/dist/CloudTVNext-Setup-0.1.0-x64.exe`（约 43 MB，SHA-256 在 `.sha256` 文件里）；默认安装到 `%LOCALAPPDATA%\Programs\CloudTV Next`，快捷方式和卸载登记使用 `CloudTV Next` / `CloudTVNext`，**不会覆盖或卸载旧版 CloudTV**。卸载保留 `%LOCALAPPDATA%\CloudTV`（与旧版共用的状态、DPAPI 会话和缓存）。
-- 实测（静默安装到 `.tvcloud-build\cloudtv-next-install-test`）：文件与 `.cloudtv-next-install` 标记齐全，安装后的 `cloudtv-next.exe` 能启动且标题为 CloudTV Next；它用同目录下的 `mpv\mpv.exe` 播放了 Sintel 预告片；静默卸载后安装目录被删除。注意：本测试环境里卸载登记/桌面快捷方式没有观察到（与旧版安装器曾记录的 NSIS 登记限制一致），脚本里已写入这些步骤。
-- 重新生成：`pwsh .\windows-gpui\package.ps1`（加 `-SkipBuild` 可复用 release 构建；用 `-SkipInstaller` 只暂存目录）。
+- 新增 `installer/NovaPlay.nsi` 和 `package.ps1`：`package.ps1` 构建 release `novaplay.exe`，把 mpv 运行时（`mpv.exe`、`d3dcompiler_43.dll` 和许可证）放到 `mpv\`，附带 README/LICENSE，再用 NSIS 3 打包。
+- 输出：`dist/NovaPlay-Setup-0.1.0-x64.exe`（约 43 MB，SHA-256 在 `.sha256` 文件里）；默认安装到 `%LOCALAPPDATA%\Programs\NovaPlay`，快捷方式和卸载登记使用 `NovaPlay`。卸载保留 `%LOCALAPPDATA%\NovaPlay` 中的状态、DPAPI 会话和缓存。
+- 实测（静默安装到 `.tvcloud-build\novaplay-install-test`）：文件与 `.novaplay-install` 标记齐全，安装后的 `novaplay.exe` 能启动且标题为 NovaPlay；它用同目录下的 `mpv\mpv.exe` 播放了 Sintel 预告片；静默卸载后安装目录被删除。注意：本测试环境里卸载登记/桌面快捷方式没有观察到（与旧版安装器曾记录的 NSIS 登记限制一致），脚本里已写入这些步骤。
+- 重新生成：`pwsh .\package.ps1`（加 `-SkipBuild` 可复用 release 构建；用 `-SkipInstaller` 只暂存目录）。
 
 ### Rust 自带网盘登录窗口（WebView2）
 
 - 新增 `src/login.rs`：在独立线程里用 `tao` 创建窗口、`wry`（WebView2）承载登录页，避免阻塞 GPUI 主事件循环（Windows 下用 `EventLoopBuilderExtWindows::with_any_thread(true)`，否则 tao 会直接 panic）。夸克打开 `https://pan.quark.cn/`，百度打开 `https://pan.baidu.com/disk/main`。
-- 登录窗口关闭或检测到登录 cookie 时，收集对应网盘的 cookie，用 DPAPI（CurrentUser + `CloudTV.CloudSession.v1`）加密并写入同一份 `cloud-session.json`，保留另一家网盘的会话；没有登录 cookie 的情况下不会覆盖现有会话（本次烟测关闭窗口后会话文件哈希未变）。
+- 登录窗口关闭或检测到登录 cookie 时，收集对应网盘的 cookie，用 DPAPI（CurrentUser + `CloudTV.CloudSession.v1`，沿用旧文件格式以解密已有登录）加密并写入同一份 `cloud-session.json`，保留另一家网盘的会话；没有登录 cookie 的情况下不会覆盖现有会话（本次烟测关闭窗口后会话文件哈希未变）。
 - 网盘页新增「登录夸克网盘 / 登录百度网盘」和「刷新会话」按钮；没有会话时的提示框里也有「打开…登录窗口」。`cloud.rs` 新增 `save_session` + `CryptProtectData`，并加了 DPAPI 往返单测。
-- 实测：点「登录夸克网盘」后弹出标题为 `CloudTV Next · 连接夸克网盘` 的 WebView2 窗口，加载出夸克登录页（二维码可见）；关闭登录窗口后 GPUI 主窗口仍存活。**没有完成真实扫码登录**（需要用户手机扫码，本会话未执行）。
+- 实测：点「登录夸克网盘」后弹出标题为 `NovaPlay · 连接夸克网盘` 的 WebView2 窗口，加载出夸克登录页（二维码可见）；关闭登录窗口后 GPUI 主窗口仍存活。**没有完成真实扫码登录**（需要用户手机扫码，本会话未执行）。
 
 ### 百度云分享（搜索 / 文件解析 / 转存并播放）
 
-- `cloud.rs` 新增 `search_baidu_shares`（PanSou `cloud_types=baidu`）、`list_baidu_share_files` 和 `prepare_baidu_share_playback`：解析分享页 `bdstoken/share_uk/shareid`、提取码校验、`share/list` 最多 24 目录 BFS 收集视频；转存走 `/share/transfer` 到 `/CloudTV`（已存在同名文件则复用），再调用已有的 `baidu_playback_url` 返回签名地址。
+- `cloud.rs` 新增 `search_baidu_shares`（PanSou `cloud_types=baidu`）、`list_baidu_share_files` 和 `prepare_baidu_share_playback`：解析分享页 `bdstoken/share_uk/shareid`、提取码校验、`share/list` 最多 24 目录 BFS 收集视频；转存走 `/share/transfer` 到 `/NovaPlay`（已存在同名文件则复用），再调用已有的 `baidu_playback_url` 返回签名地址。
 - 详情页云分享区现在是「夸克 / 百度网盘」，按设置里的两个来源开关搜索并合并显示；分享行标出「夸克」或「百度」。查看文件和「转存并播放」会按 provider 分派；百度走 `baidu_session` cookie，播放代理附带 `User-Agent: netdisk`。
 - 实测（ignored 探针 `live_probe_baidu_share_search_and_list`）：搜索「流浪地球」得到 6 个百度分享；第一个分享解析出 `/装歌分享/电影/流浪地球1/` 下的 `The.Wandering.Earth.2019.1080p.NF.WEB-DL.DDP5.1.Atmos.H.264.mkv`（5.78 GB）。
 - 未完成验证：混合搜索的 **UI** 实测时 PanSou 夸克接口超时（等待 45 秒），这次界面只显示错误，没有走完百度结果点击；百度分享的**新转存**（会写入用户百度网盘）未实际执行，代码编译通过但未像夸克新转存那样实写验证。
@@ -221,7 +220,7 @@ cargo run --manifest-path .\windows-gpui\Cargo.toml --bin cloudtv-next
 
 - 之前点「查看文件」后的文件列表固定追加在所有云分享的最下方，用户点了第一条也要翻过其余结果才能看到文件。现在文件列表在**被点击的分享卡片内部就地展开**（蓝色边框标出选中项，按钮变成「收起」）；再点卡片文字或「收起」即可折叠，点其他分享会切换展开到该条。
 - 整个分享卡片左半部分（标题/备注区域）也可以点击，不再只能点右边的小按钮；解析中显示「解析中…」、失败显示「重试」、转存中显示「转存中…」并禁止折叠，避免状态错乱；异步解析/转存结果带 generation 校验，切换分享或折叠后不会被旧结果打断。
-- 加载/转存提示按 provider 显示「夸克 / 百度」及对应目标目录（夸克 TVCloud / 百度 /CloudTV），不再把百度分享显示成「正在解析夸克分享…」「转存到夸克网盘」。
+- 加载/转存提示按 provider 显示「夸克 / 百度」及对应目标目录（夸克 TVCloud / 百度 /NovaPlay），不再把百度分享显示成「正在解析夸克分享…」「转存到夸克网盘」。
 - 实测「小鬼当家」：点第一条卡片后文件列表在其内部展开（6 个视频，按钮完整可见、有蓝色选中框），再点头部可折叠；「查看文件」按钮随后恢复。
 
 ### 字幕匹配、历史/收藏标题与历史直接续播（2026-12-27）
@@ -230,8 +229,8 @@ cargo run --manifest-path .\windows-gpui\Cargo.toml --bin cloudtv-next
 - 自动加载：设置新增「自动匹配并加载字幕」（`autoAlignSubtitles`，默认开）。播放开始后自动搜索；有中文取最高分中文，否则取最高分 English，下载并 `sub-add`；手动搜索只排序不自动切换。字幕搜索和下载带 generation 校验，切换影片后旧结果不会落到新播放器里；排版加上「推荐 ·」和排序说明。
 - 全部结果可加载（2026-12-27 修复）：此前字幕面板只 `take(3)`，显示「还有 37 条」却无法加载。嵌套 `overflow_y_scroll()` 的 255px 列表在 4K 窗口下未能稳定滚动，改为**每页 3 条 + 「‹ 上一页 / 下一页 ›」（第 x/y 页 · 共 N 条）**的分页列表，面板高度与原来一致，`subtitle_page` 在重搜/换片时归零；每页的 `index` 仍是全局下标，所以可通过 `subtitle-apply-{index}` 加载任意一条。实测 Home Alone 共 40 条，在分页中可访问全部（每页 3 条，含推荐中文首条）。「已加载字幕」提示改用 `display_text()`（中文字幕名/版本/FPS），不再只显示 `9449914.ass` 这种下载缓存文件名。
 - 历史标题：`HistoryRecord.title` 保存播放时的搜索标题（如「小鬼当家」「沙丘3」），旧记录没有标题时打开历史/收藏会用 TMDB 单条详情（tt/tmdb id）或搜索（旧 slug / local 文件名）补全并写回 `favorite_titles` / `history[].title`；列表不会再直接显示 `tmdb:771`、`tt31378509`、转存文件夹名。实测旧收藏 `tmdb:771` 显示「小鬼当家」，旧历史 `blade-runner-2049` 显示「银翼杀手2049」。
-- 可点击：收藏行整行可点 → 「查看详情 ›」打开影片详情；历史行整行可点 → 「继续播放 ›」直接续播（`resume_history`）。新播放会把片源引用写入 `history[].sourceId`（`cloudtv:` JSON：磁力 `{magnet,file_index,file_name}`、网盘自有 `{provider,fid,path,name}`、云分享 `{share,file…}`、本地文件 `{path}`）；旧版 `quark-<fid>` / `baidu-<fs_id>` 会自动通过 `quark_download_url` / `/CloudTV` 列表 + `baidu_playback_url` 重新解析；成功后从 `positionSeconds` 续播。
-- 实测：旧百度记录「银翼杀手2049」从历史整行点击直接进入播放页，显示「已从 0:04 继续播放」，mpv 启动且播放到 0:05/1:02:30；这是通过旧 `sourceId=baidu-…` → `/CloudTV` 查找 → dlink 解析得到的。**旧 Rust 版写入且 sourceId 为空的 4 条历史**（如「小鬼当家」）走 `resume_missing_source_history` 兜底：显示「正在自动查找可续播的磁力片源…」，自动用当前影片/季集调用 `sources::search`，取第一条磁力候选并重新挂钩 `pending_resume_position` 后直接播放；只有找不到候选或搜索失败时才留在详情页提示手动选源。调试 sandbox 里受写限制只验证到「已自动找到磁力片源并进入播放页启动」这一步，文件写入错误 os error 5 属测试环境，正常安装的 exe 不受此限。
+- 可点击：收藏行整行可点 → 「查看详情 ›」打开影片详情；历史行整行可点 → 「继续播放 ›」直接续播（`resume_history`）。新播放会把片源引用写入 `history[].sourceId`（`novaplay:` JSON：磁力 `{magnet,file_index,file_name}`、网盘自有 `{provider,fid,path,name}`、云分享 `{share,file…}`、本地文件 `{path}`）；旧版 `quark-<fid>` / `baidu-<fs_id>` 会自动通过 `quark_download_url` / `/NovaPlay` 列表 + `baidu_playback_url` 重新解析；成功后从 `positionSeconds` 续播。
+- 实测：旧百度记录「银翼杀手2049」从历史整行点击直接进入播放页，显示「已从 0:04 继续播放」，mpv 启动且播放到 0:05/1:02:30；这是通过旧 `sourceId=baidu-…` → `/NovaPlay` 查找 → dlink 解析得到的。**旧 Rust 版写入且 sourceId 为空的 4 条历史**（如「小鬼当家」）走 `resume_missing_source_history` 兜底：显示「正在自动查找可续播的磁力片源…」，自动用当前影片/季集调用 `sources::search`，取第一条磁力候选并重新挂钩 `pending_resume_position` 后直接播放；只有找不到候选或搜索失败时才留在详情页提示手动选源。调试 sandbox 里受写限制只验证到「已自动找到磁力片源并进入播放页启动」这一步，文件写入错误 os error 5 属测试环境，正常安装的 exe 不受此限。
 - 附带：播放页头部超长片名加 `flex_1 + min_w(0) + truncate`；`StateStore::save` 在 rename 被拒时会回退为直接写主文件，并保留保存失败提示（调试沙箱里若遇 os error 5 会直接显示）。
 
 ### 播放控件、四种显示模式、发现页 Tab 与搜索细化（2026-12-27）

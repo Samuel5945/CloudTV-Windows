@@ -63,7 +63,7 @@ impl TorrentPlayback {
         let worker_status = status.clone();
         let worker_stop = stop.clone();
         thread::Builder::new()
-            .name("cloudtv-magnet".to_string())
+            .name("novaplay-magnet".to_string())
             .spawn(move || {
                 if let Err(error) = run_engine(
                     magnet,
@@ -116,7 +116,7 @@ fn run_engine(
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
-        .thread_name("cloudtv-rqbit")
+        .thread_name("novaplay-rqbit")
         .build()
         .context("创建磁力运行时失败")?;
 

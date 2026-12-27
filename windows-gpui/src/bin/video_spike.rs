@@ -214,7 +214,7 @@ impl Render for VideoSpike {
             .text_color(rgb(0xe6edf7))
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(Self::toggle_fullscreen))
-            .child(div().text_2xl().child("CloudTV · GPUI × mpv spike"))
+            .child(div().text_2xl().child("NovaPlay · GPUI × mpv spike"))
             .child(
                 div()
                     .text_sm()
@@ -248,10 +248,10 @@ impl Render for VideoSpike {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let mpv = args.get(1).cloned().unwrap_or_else(|| {
-        r"C:\Users\PC\AppData\Local\CloudTV\mpv\mpv.exe".to_string()
+        r"C:\Users\PC\AppData\Local\NovaPlay\mpv\mpv.exe".to_string()
     });
     let video = args.get(2).cloned().unwrap_or_else(|| {
-        r"D:\githubrepos\cloudtv\windows\CloudTv.Desktop\Assets\Media\sintel_trailer.mp4".to_string()
+        r"D:\githubrepos\novaplay\windows\NovaPlay.Desktop\Assets\Media\sintel_trailer.mp4".to_string()
     });
 
     application().run(move |cx: &mut App| {

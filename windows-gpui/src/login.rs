@@ -30,14 +30,14 @@ pub fn spawn_provider_login(provider: &str, data_root: PathBuf) -> Result<()> {
     let error_log = data_root.join("login-error.log");
     let error_log_for_thread = error_log.clone();
     thread::Builder::new()
-        .name(format!("cloudtv-login-{provider}"))
+        .name(format!("novaplay-login-{provider}"))
         .spawn(move || {
             if let Err(error) = run_login_window(&provider, data_root) {
                 let _ = std::fs::write(
                     &error_log_for_thread,
-                    format!("CloudTV Next login window failed:\n{error:#}\n"),
+                    format!("NovaPlay login window failed:\n{error:#}\n"),
                 );
-                eprintln!("CloudTV Next login window failed: {error:#}");
+                eprintln!("NovaPlay login window failed: {error:#}");
             } else {
                 let _ = std::fs::remove_file(&error_log_for_thread);
             }
@@ -49,9 +49,9 @@ pub fn spawn_provider_login(provider: &str, data_root: PathBuf) -> Result<()> {
 fn run_login_window(provider: &str, data_root: PathBuf) -> Result<()> {
     let is_quark = provider == "quark";
     let (url, title) = if is_quark {
-        ("https://pan.quark.cn/", "CloudTV Next · 连接夸克网盘")
+        ("https://pan.quark.cn/", "NovaPlay · 连接夸克网盘")
     } else {
-        ("https://pan.baidu.com/disk/main", "CloudTV Next · 连接百度网盘")
+        ("https://pan.baidu.com/disk/main", "NovaPlay · 连接百度网盘")
     };
 
     // This window runs in its own thread so it does not block GPUI.
@@ -118,7 +118,7 @@ fn run_login_window(provider: &str, data_root: PathBuf) -> Result<()> {
                         saved = true;
                         *control_flow = ControlFlow::Exit;
                     }
-                    Err(error) => eprintln!("CloudTV Next login save failed: {error:#}"),
+                    Err(error) => eprintln!("NovaPlay login save failed: {error:#}"),
                 }
             }
             _ => {}

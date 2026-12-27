@@ -997,7 +997,7 @@ fn resolve_baidu_redirect(cookie: &str, initial: &str) -> Result<String> {
 // Baidu now redirects the old Android/netdisk UA from /s/<id> to /wap/init,
 // which has no bdstoken and breaks share/list + verify. Use the desktop
 // browser UA for the share page, verification and listing (same fix as the
-// latest CloudTv.Desktop BaiduAccountService/BaiduShareService update).
+// latest 旧版桌面客户端 BaiduAccountService/BaiduShareService update).
 const BAIDU_SHARE_UA: &str = BAIDU_BROWSER_UA;
 
 struct BaiduShareContext {
@@ -1182,7 +1182,7 @@ fn baidu_share_context(cookie: &str, share: &CloudShare) -> Result<BaiduShareCon
 }
 
 /// Resolve a public Baidu share into video files using the logged-in cookie.
-/// Mirrors CloudTv.Desktop.Services.BaiduShareService.ListFilesAsync.
+/// Mirrors 旧版桌面客户端.Services.BaiduShareService.ListFilesAsync.
 pub fn list_baidu_share_files(share: &CloudShare, cookie: &str) -> Result<Vec<CloudShareFile>> {
     let context = baidu_share_context(cookie, share)?;
     let client = baidu_api_client()?;
@@ -1330,7 +1330,7 @@ pub fn prepare_baidu_share_playback(
                 .ok()
                 .and_then(|files| files.into_iter().find(|entry| !entry.is_folder && entry.name == file.name));
         }
-        found.ok_or_else(|| anyhow!("百度网盘没有确认转存完成，请稍后在 /CloudTV 里查看。"))?
+        found.ok_or_else(|| anyhow!("百度网盘没有确认转存完成，请稍后到百度网盘里查看。"))?
     };
     let path = if target.path.is_empty() {
         format!("/CloudTV/{}", file.name)
@@ -1667,19 +1667,19 @@ mod tests {
         for file in root_files.iter().take(8) {
             eprintln!("  {} | folder={} | {}", file.name, file.is_folder, file.path);
         }
-        let cloudtv = root_files
+        let novaplay = root_files
             .iter()
             .find(|file| file.is_folder && file.name == "CloudTV")
-            .expect("CloudTV folder missing");
-        let files = list_baidu_folder(&session.cookie, &cloudtv.path).expect("baidu CloudTV list failed");
-        eprintln!("baidu CloudTV files={}", files.len());
+            .expect("NovaPlay folder missing");
+        let files = list_baidu_folder(&session.cookie, &novaplay.path).expect("baidu NovaPlay list failed");
+        eprintln!("baidu NovaPlay files={}", files.len());
         for file in files.iter().take(10) {
             eprintln!("  {} | {} | {}", file.name, file.size_text(), file.path);
         }
         let video = files
             .iter()
             .find(|file| !file.is_folder && file.is_video())
-            .expect("no video in Baidu CloudTV");
+            .expect("no video in Baidu NovaPlay");
         let url = baidu_playback_url(&session.cookie, &video.path, &video.fid)
             .expect("baidu playback URL resolution failed");
         eprintln!("baidu signed url host={} len={}", url.split('/').nth(2).unwrap_or("?"), url.len());

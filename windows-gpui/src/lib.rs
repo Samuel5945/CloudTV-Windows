@@ -1,4 +1,4 @@
-//! Core (UI-independent) pieces of the Rust + GPUI CloudTV rewrite.
+//! Core (UI-independent) pieces of the Rust + GPUI NovaPlay rewrite.
 
 pub mod cloud;
 pub mod cloud_stream;

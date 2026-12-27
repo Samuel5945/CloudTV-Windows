@@ -414,7 +414,7 @@ pub fn download(subtitle: &OnlineSubtitle, data_root: &Path) -> Result<PathBuf> 
 fn subtitle_client() -> Result<reqwest::blocking::Client> {
     reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(25))
-        .user_agent("CloudTV-Next/0.1")
+        .user_agent("NovaPlay-Next/0.1")
         .build()
         .context("创建字幕 HTTP 客户端")
 }

@@ -910,33 +910,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "cloudtv-next"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "base64 0.22.1",
- "chrono",
- "gpui",
- "gpui_platform",
- "librqbit",
- "librqbit-dualstack-sockets",
- "log",
- "raw-window-handle",
- "regex",
- "reqwest 0.12.28",
- "serde",
- "serde_json",
- "tao",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "unicode-segmentation",
- "url",
- "urlencoding",
- "wry",
-]
-
-[[package]]
 name = "cmake"
 version = "0.1.58"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4544,6 +4517,33 @@ dependencies = [
  "serde",
  "tauri-winrt-notification",
  "zbus",
+]
+
+[[package]]
+name = "novaplay"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "chrono",
+ "gpui",
+ "gpui_platform",
+ "librqbit",
+ "librqbit-dualstack-sockets",
+ "log",
+ "raw-window-handle",
+ "regex",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "tao",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "unicode-segmentation",
+ "url",
+ "urlencoding",
+ "wry",
 ]
 
 [[package]]

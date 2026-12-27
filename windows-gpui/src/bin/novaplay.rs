@@ -1,19 +1,19 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use cloudtv_next::cloud::{
+use novaplay::cloud::{
     self, CloudFile, CloudSession, CloudShare, CloudShareFile,
 };
-use cloudtv_next::cache;
-use cloudtv_next::cloud_stream::LocalCloudStream;
-use cloudtv_next::login;
-use cloudtv_next::models::{HistoryRecord, MediaItem, SourceCandidate};
-use cloudtv_next::player::{self, PlayerHandle, PlayerStatus};
-use cloudtv_next::sources;
-use cloudtv_next::state::{default_data_root, StateStore};
-use cloudtv_next::subtitles::{self, OnlineSubtitle};
-use cloudtv_next::text_input::{self, TextInput};
-use cloudtv_next::tmdb;
-use cloudtv_next::torrent::TorrentPlayback;
+use novaplay::cache;
+use novaplay::cloud_stream::LocalCloudStream;
+use novaplay::login;
+use novaplay::models::{HistoryRecord, MediaItem, SourceCandidate};
+use novaplay::player::{self, PlayerHandle, PlayerStatus};
+use novaplay::sources;
+use novaplay::state::{default_data_root, StateStore};
+use novaplay::subtitles::{self, OnlineSubtitle};
+use novaplay::text_input::{self, TextInput};
+use novaplay::tmdb;
+use novaplay::torrent::TorrentPlayback;
 use gpui::{
     AnyElement, App, Bounds, ClickEvent, Context, Entity, FocusHandle, FontWeight, KeyBinding,
     MouseButton, MouseDownEvent, ObjectFit, Pixels, SharedString, Window, WindowBounds,
@@ -23,6 +23,7 @@ use gpui_platform::application;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::cell::Cell;
 use std::collections::HashMap;
+use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -37,7 +38,7 @@ const ACCENT: u32 = 0x7dccff;
 const ACCENT_BG: u32 = 0x14314a;
 
 actions!(
-    cloudtv_ui,
+    novaplay_ui,
     [ToggleFullscreen, EscapePlayer, TogglePlay, SeekBack, SeekForward]
 );
 
@@ -98,7 +99,7 @@ impl CloudProvider {
     }
 }
 
-struct CloudTv {
+struct NovaPlay {
     page: Page,
     store: StateStore,
     movies: Vec<MediaItem>,
@@ -176,7 +177,7 @@ struct CloudTv {
     subtitle_page: usize,
 }
 
-impl CloudTv {
+impl NovaPlay {
     fn new(cx: &mut Context<Self>) -> Self {
         let store = StateStore::open(default_data_root());
         let startup_cleanup = cache::cleanup_startup(&store.root);
@@ -988,7 +989,7 @@ impl CloudTv {
         self.player_error = None;
 
         let source = record.source_id.trim().to_string();
-        if let Some(payload) = source.strip_prefix("cloudtv:") {
+        if let Some(payload) = source.strip_prefix("novaplay:").or_else(|| source.strip_prefix("cloudtv:")) {
             if let Ok(value) = serde_json::from_str::<serde_json::Value>(payload) {
                 match value.get("kind").and_then(|kind| kind.as_str()).unwrap_or("") {
                     "file" => {
@@ -1401,7 +1402,7 @@ impl CloudTv {
                 let file = files
                     .into_iter()
                     .find(|file| file.fid == file_id)
-                    .ok_or_else(|| anyhow::anyhow!("在百度网盘 /CloudTV 中找不到这条历史文件"))?;
+                    .ok_or_else(|| anyhow::anyhow!("在百度网盘转存目录中找不到这条历史文件"))?;
                 let url = cloud::baidu_playback_url(&cookie, &file.path, &file.fid)?;
                 Ok::<_, anyhow::Error>((url, file.name))
             } else {
@@ -2306,7 +2307,7 @@ impl CloudTv {
         self.player_error = None;
         let Some(mpv) = player::find_mpv() else {
             self.player_error = Some(
-                "找不到 mpv.exe。开发时可设 CLOUDTV_MPV 指向 mpv.exe，或把 mpv 放到 %LOCALAPPDATA%\\CloudTV\\mpv\\mpv.exe。"
+                "找不到 mpv.exe。开发时可设 NOVAPLAY_MPV 指向 mpv.exe，或把 mpv 放到 %LOCALAPPDATA%\\NovaPlay\\mpv\\mpv.exe。"
                     .to_string(),
             );
             self.page = Page::Player;
@@ -2562,7 +2563,7 @@ impl CloudTv {
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .child(div().text_2xl().font_weight(FontWeight::BOLD).text_color(rgb(TEXT)).child("CloudTV Next"))
+                    .child(div().text_2xl().font_weight(FontWeight::BOLD).text_color(rgb(TEXT)).child("NovaPlay"))
                     .child(div().text_xs().text_color(rgb(FAINT)).child("WINDOWS · GPUI 新分支")),
             )
             .child(div().mt_8().flex().flex_col().gap_1().child(div().px_3().text_xs().text_color(rgb(FAINT)).child("浏览")))
@@ -3141,7 +3142,7 @@ impl CloudTv {
                 }
                 if self.share_play_pending {
                     let destination = if share.provider.eq_ignore_ascii_case("baidu") {
-                        "百度网盘 /CloudTV"
+                        "百度网盘"
                     } else {
                         "夸克网盘 TVCloud"
                     };
@@ -3379,7 +3380,7 @@ impl CloudTv {
                     "夸克网盘 · 读取本机 cloud-session.json 的 DPAPI 会话；临时播放地址 + Cookie/Referer 交给 mpv"
                 }
                 CloudProvider::Baidu => {
-                    "百度网盘 · 读取本机 DPAPI 会话；列出 /CloudTV 等目录，API 解析 dlink 后经本地 Range 代理交给 mpv"
+                    "百度网盘 · 读取本机 DPAPI 会话；列出网盘目录，API 解析 dlink 后经本地 Range 代理交给 mpv"
                 }
             }));
         let mut tabs = div().flex().items_center().gap_2();
@@ -3667,7 +3668,7 @@ impl CloudTv {
                         "夸克网盘：自有文件直链播放；云分享搜索/查看/转存并播放可在影片详情页使用。百度网盘请切换上方标签。"
                     }
                     CloudProvider::Baidu => {
-                        "百度网盘：读取 DPAPI 会话，列出 /CloudTV 自有文件；dlink 签名地址经本地 Range 代理播放。Rust 自带登录窗口仍待接入。"
+                        "百度网盘：读取 DPAPI 会话，列出网盘自有文件；dlink 签名地址经本地 Range 代理播放。Rust 自带登录窗口仍待接入。"
                     }
                 }),
         );
@@ -3858,7 +3859,7 @@ impl CloudTv {
             .flex_col()
             .gap_3()
             .child(div().text_3xl().font_weight(FontWeight::BOLD).text_color(rgb(TEXT)).child("设置"))
-            .child(div().text_sm().text_color(rgb(MUTED)).child("CloudTV Next for Windows · Rust + GPUI 重写"))
+            .child(div().text_sm().text_color(rgb(MUTED)).child("NovaPlay for Windows · Rust + GPUI 重写"))
             .child(div().text_sm().text_color(rgb(MUTED)).child(format!("数据目录：{}", self.store.root.display())))
             .child(div().text_sm().text_color(rgb(ACCENT)).child(self.notice.clone().unwrap_or_default()))
             .child(
@@ -3966,7 +3967,7 @@ impl CloudTv {
     }
 }
 
-impl CloudTv {
+impl NovaPlay {
     fn render_player_controls(
         &self,
         status: &PlayerStatus,
@@ -4634,7 +4635,7 @@ fn fetch_and_cache_poster(root: &Path, url: &str) -> anyhow::Result<(String, Pat
 }
 
 fn history_source_json(value: serde_json::Value) -> String {
-    format!("cloudtv:{value}")
+    format!("novaplay:{value}")
 }
 
 #[repr(C)]
@@ -4676,6 +4677,20 @@ unsafe extern "system" {
     fn GetWindowRect(hwnd: *mut std::ffi::c_void, rect: *mut WinRect) -> i32;
     fn GetSystemMetrics(index: i32) -> i32;
     fn GetCursorPos(point: *mut WinPoint) -> i32;
+    fn LoadImageW(
+        instance: *mut std::ffi::c_void,
+        name: *const u16,
+        image_type: u32,
+        width: i32,
+        height: i32,
+        flags: u32,
+    ) -> *mut std::ffi::c_void;
+    fn SendMessageW(
+        hwnd: *mut std::ffi::c_void,
+        message: u32,
+        wparam: usize,
+        lparam: isize,
+    ) -> isize;
 }
 
 fn window_hwnd(window: &Window) -> Option<*mut std::ffi::c_void> {
@@ -4683,6 +4698,51 @@ fn window_hwnd(window: &Window) -> Option<*mut std::ffi::c_void> {
     match handle.as_raw() {
         RawWindowHandle::Win32(win32) => Some(win32.hwnd.get() as *mut std::ffi::c_void),
         _ => None,
+    }
+}
+
+fn set_window_icon(window: &mut Window) {
+    let Some(hwnd) = window_hwnd(window) else {
+        return;
+    };
+    let mut candidates = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join("app.ico"));
+            candidates.push(dir.join("installer").join("app.ico"));
+        }
+    }
+    candidates.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("installer").join("app.ico"));
+    for path in candidates {
+        if !path.is_file() {
+            continue;
+        }
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        unsafe {
+            let small = LoadImageW(
+                std::ptr::null_mut(),
+                wide.as_ptr(),
+                1,
+                GetSystemMetrics(49),
+                GetSystemMetrics(49),
+                0x0010,
+            );
+            if !small.is_null() {
+                SendMessageW(hwnd, 0x0080, 0, small as isize);
+            }
+            let large = LoadImageW(
+                std::ptr::null_mut(),
+                wide.as_ptr(),
+                1,
+                GetSystemMetrics(11),
+                GetSystemMetrics(11),
+                0x0010,
+            );
+            if !large.is_null() {
+                SendMessageW(hwnd, 0x0080, 1, large as isize);
+            }
+        }
+        break;
     }
 }
 
@@ -4702,7 +4762,7 @@ fn format_clock(seconds: f64) -> String {
 }
 
 fn settings_toggle(
-    cx: &mut Context<CloudTv>,
+    cx: &mut Context<NovaPlay>,
     key: SettingToggle,
     label: &'static str,
     detail: &'static str,
@@ -4743,7 +4803,7 @@ fn settings_toggle(
         )
 }
 
-impl Render for CloudTv {
+impl Render for NovaPlay {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let content = match self.page {
             Page::Home => self.render_home(cx).into_any_element(),
@@ -4772,7 +4832,7 @@ impl Render for CloudTv {
                     .px_6()
                     .text_xs()
                     .text_color(rgb(FAINT))
-                    .child("CLOUDTV NEXT  /  WINDOWS  /  GPUI"),
+                    .child("NOVAPLAY  /  WINDOWS  /  GPUI"),
             );
         }
         let area: AnyElement = if cinematic && self.is_fullscreen {
@@ -4822,7 +4882,7 @@ impl Render for CloudTv {
             .key_context(if self.page == Page::Player {
                 "Player"
             } else {
-                "CloudTV"
+                "NovaPlay"
             })
             .on_action(cx.listener(Self::on_toggle_fullscreen))
             .on_action(cx.listener(Self::on_escape_player))
@@ -4854,12 +4914,16 @@ fn main() {
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 titlebar: Some(gpui::TitlebarOptions {
-                    title: Some("CloudTV Next".into()),
+                    title: Some("NovaPlay".into()),
                     ..Default::default()
                 }),
                 ..Default::default()
             },
-            |_, cx| cx.new(CloudTv::new),
+            |window, cx| {
+                let view = cx.new(NovaPlay::new);
+                set_window_icon(window);
+                view
+            },
         );
         if let Some(media) = play_arg {
             cx.spawn(async move |cx| {

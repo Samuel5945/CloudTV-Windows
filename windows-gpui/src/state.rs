@@ -4,10 +4,10 @@ use std::path::{Path, PathBuf};
 
 use crate::models::{AppState, HistoryRecord};
 
-/// Default per-user data root used by both the C# client and the GPUI rewrite.
-/// `CLOUDTV_DATA_ROOT` is an explicit override for portable builds/tests.
+/// Default per-user data root for NovaPlay.
+/// `NOVAPLAY_DATA_ROOT` is an explicit override for portable builds/tests.
 pub fn default_data_root() -> PathBuf {
-    if let Ok(root) = std::env::var("CLOUDTV_DATA_ROOT") {
+    if let Ok(root) = std::env::var("NOVAPLAY_DATA_ROOT") {
         if !root.trim().is_empty() {
             return PathBuf::from(root);
         }
@@ -15,11 +15,58 @@ pub fn default_data_root() -> PathBuf {
 
     if let Ok(local) = std::env::var("LOCALAPPDATA") {
         if !local.trim().is_empty() {
-            return PathBuf::from(local).join("CloudTV");
+            let root = PathBuf::from(&local).join("NovaPlay");
+            migrate_legacy_data(&root, &PathBuf::from(local).join("CloudTV"));
+            return root;
         }
     }
 
     PathBuf::from("profile")
+}
+
+/// Import the user's previous state, DPAPI sessions and small caches the first
+/// time the renamed app runs. The old data folder is left untouched so an
+/// older installed client keeps working.
+fn migrate_legacy_data(root: &Path, legacy: &Path) {
+    if root.join("state.json").is_file() || root.join("cloud-session.json").is_file() {
+        return;
+    }
+    if !legacy.join("state.json").is_file() && !legacy.join("cloud-session.json").is_file() {
+        return;
+    }
+    let _ = fs::create_dir_all(root);
+    for name in [
+        "state.json",
+        "state.json.bak",
+        "cloud-session.json",
+        "online-cache.json",
+    ] {
+        let source = legacy.join(name);
+        if source.is_file() {
+            let _ = fs::copy(&source, root.join(name));
+        }
+    }
+    for name in ["poster-cache", "subtitles"] {
+        copy_directory_if_present(&legacy.join(name), &root.join(name));
+    }
+}
+
+fn copy_directory_if_present(source: &Path, destination: &Path) {
+    let Ok(entries) = fs::read_dir(source) else {
+        return;
+    };
+    let _ = fs::create_dir_all(destination);
+    for entry in entries.flatten() {
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        let target = destination.join(entry.file_name());
+        if file_type.is_dir() {
+            copy_directory_if_present(&entry.path(), &target);
+        } else if file_type.is_file() {
+            let _ = fs::copy(entry.path(), target);
+        }
+    }
 }
 
 pub struct StateStore {

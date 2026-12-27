@@ -39,17 +39,17 @@ impl LocalCloudStream {
             client,
         });
         let join = thread::Builder::new()
-            .name("cloudtv-cloud-range".to_string())
+            .name("novaplay-cloud-range".to_string())
             .spawn(move || {
                 while !worker_stop.load(Ordering::Relaxed) {
                     match listener.accept() {
                         Ok((stream, _)) => {
                             let context = shared.clone();
                             let _ = thread::Builder::new()
-                                .name("cloudtv-cloud-range-conn".to_string())
+                                .name("novaplay-cloud-range-conn".to_string())
                                 .spawn(move || {
                                     if let Err(error) = handle_connection(stream, &context) {
-                                        eprintln!("cloudtv cloud proxy connection ended: {error:#}");
+                                        eprintln!("novaplay cloud proxy connection ended: {error:#}");
                                     }
                                 });
                         }
@@ -57,7 +57,7 @@ impl LocalCloudStream {
                             thread::sleep(Duration::from_millis(15));
                         }
                         Err(error) => {
-                            eprintln!("cloudtv cloud proxy accept failed: {error}");
+                            eprintln!("novaplay cloud proxy accept failed: {error}");
                             thread::sleep(Duration::from_millis(50));
                         }
                     }

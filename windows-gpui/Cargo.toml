@@ -1,16 +1,16 @@
 [package]
-name = "cloudtv-next"
+name = "novaplay"
 version = "0.1.0"
 edition = "2024"
 publish = false
 
 [[bin]]
-name = "cloudtv-ime-spike"
+name = "novaplay-ime-spike"
 path = "src/main.rs"
 
 [[bin]]
-name = "cloudtv-next"
-path = "src/bin/cloudtv.rs"
+name = "novaplay"
+path = "src/bin/novaplay.rs"
 
 [dependencies]
 gpui = "0.3.0"

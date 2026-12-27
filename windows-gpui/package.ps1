@@ -6,13 +6,14 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
-$repo = Split-Path -Parent $root
 $manifest = Join-Path $root 'Cargo.toml'
 
-# The development checkout keeps Rust under .tvcloud-build\rust. Use it when
-# cargo is not on PATH, without changing the machine-wide environment.
+# Optional local toolchain override for machines without cargo on PATH.
 if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
-    $rustRoot = Join-Path $repo '.tvcloud-build\rust'
+    $rustRoot = $env:NOVAPLAY_RUST_ROOT
+    if (-not $rustRoot) {
+        throw '找不到 cargo。请安装 Rust 工具链，或设置 NOVAPLAY_RUST_ROOT 指向本地 Rust 工具链目录。'
+    }
     $localCargo = Join-Path $rustRoot 'cargo\bin\cargo.exe'
     if (-not (Test-Path -LiteralPath $localCargo)) {
         throw '找不到 cargo。请安装 Rust 工具链，或设置 PATH 包含 cargo.exe。'
@@ -20,39 +21,39 @@ if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
     $env:CARGO_HOME = Join-Path $rustRoot 'cargo'
     $env:RUSTUP_HOME = Join-Path $rustRoot 'rustup'
     $env:PATH = "$(Split-Path -Parent $localCargo);$env:PATH"
-    $temp = Join-Path $repo '.tvcloud-build\temp'
+    $temp = Join-Path (Split-Path -Parent $rustRoot) 'temp'
     New-Item -ItemType Directory -Force -Path $temp | Out-Null
     $env:TEMP = $temp
     $env:TMP = $temp
 }
 
 if (-not $SkipBuild) {
-    & cargo build --release --manifest-path $manifest --bin cloudtv-next
+    & cargo build --release --manifest-path $manifest --bin novaplay
     if ($LASTEXITCODE -ne 0) {
         exit $LASTEXITCODE
     }
 }
 
-$exe = Join-Path $root 'target\release\cloudtv-next.exe'
+$exe = Join-Path $root 'target\release\novaplay.exe'
 if (-not (Test-Path -LiteralPath $exe)) {
     throw "找不到 release 程序：$exe（请先去掉 -SkipBuild）"
 }
 
-$stage = Join-Path $root 'dist\CloudTVNext-win-x64'
+$stage = Join-Path $root 'dist\NovaPlay-win-x64'
 if (Test-Path -LiteralPath $stage) {
     Remove-Item -LiteralPath $stage -Recurse -Force
 }
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
-Copy-Item -LiteralPath $exe -Destination (Join-Path $stage 'cloudtv-next.exe')
+Copy-Item -LiteralPath $exe -Destination (Join-Path $stage 'novaplay.exe')
 
 # Bundle mpv beside the app so find_mpv() can locate <exe dir>\mpv\mpv.exe.
-$mpvSource = $env:CLOUDTV_MPV_DIR
+$mpvSource = $env:NOVAPLAY_MPV_DIR
 if (-not $mpvSource) {
-    $mpvSource = Join-Path $env:LOCALAPPDATA 'CloudTV\mpv'
+    $mpvSource = Join-Path $env:LOCALAPPDATA 'NovaPlay\mpv'
 }
 $mpvExe = Join-Path $mpvSource 'mpv.exe'
 if (-not (Test-Path -LiteralPath $mpvExe)) {
-    throw "找不到 mpv.exe（$mpvExe）。可设置 CLOUDTV_MPV_DIR 指向包含 mpv.exe 的目录。"
+    throw "找不到 mpv.exe（$mpvExe）。可设置 NOVAPLAY_MPV_DIR 指向包含 mpv.exe 的目录。"
 }
 $mpvStage = Join-Path $stage 'mpv'
 New-Item -ItemType Directory -Force -Path $mpvStage | Out-Null
@@ -64,7 +65,8 @@ foreach ($name in @('mpv.exe', 'd3dcompiler_43.dll', 'LICENSE-mpv.txt', 'LICENSE
 }
 
 Copy-Item -LiteralPath (Join-Path $root 'README.md') -Destination (Join-Path $stage 'README.md')
-Copy-Item -LiteralPath (Join-Path $repo 'LICENSE') -Destination (Join-Path $stage 'LICENSE')
+Copy-Item -LiteralPath (Join-Path $root 'LICENSE') -Destination (Join-Path $stage 'LICENSE')
+Copy-Item -LiteralPath (Join-Path $root 'installer\app.ico') -Destination (Join-Path $stage 'app.ico')
 
 $sizeKb = [int][Math]::Ceiling(
     ((Get-ChildItem -LiteralPath $stage -Recurse -File | Measure-Object -Property Length -Sum).Sum) / 1KB
@@ -85,10 +87,10 @@ if (-not (Test-Path -LiteralPath $nsis)) {
 }
 
 $installerDir = Join-Path $root 'installer'
-$nsisScript = Join-Path $installerDir 'CloudTVNext.nsi'
+$nsisScript = Join-Path $installerDir 'NovaPlay.nsi'
 $outDir = Join-Path $root 'dist'
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
-$outFile = Join-Path $outDir "CloudTVNext-Setup-$Version-x64.exe"
+$outFile = Join-Path $outDir "NovaPlay-Setup-$Version-x64.exe"
 
 Push-Location $installerDir
 try {

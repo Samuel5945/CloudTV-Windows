@@ -1,3 +1,3 @@
 fn main() {
-    cloudtv_next::text_input::run_example();
+    novaplay::text_input::run_example();
 }

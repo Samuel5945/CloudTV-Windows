@@ -155,7 +155,7 @@ impl PlayerHandle {
         let child = create_child_window(parent)?;
 
         let pipe_name = format!(
-            r"\\.\pipe\cloudtv-gpui-{}-{}",
+            r"\\.\pipe\novaplay-gpui-{}-{}",
             std::process::id(),
             PIPE_COUNTER.fetch_add(1, Ordering::Relaxed)
         );
@@ -203,7 +203,7 @@ impl PlayerHandle {
         let worker_status = status.clone();
         let worker_stop = stop.clone();
         let join = thread::Builder::new()
-            .name("cloudtv-mpv-ipc".into())
+            .name("novaplay-mpv-ipc".into())
             .spawn(move || {
                 ipc_worker(child_process, pipe_name, worker_status, receiver, worker_stop)
             })
@@ -677,10 +677,10 @@ fn request(
 }
 
 /// Find mpv.exe: explicit env override, beside the app, bundled subdir, or
-/// the runtime extracted by the C# client.
+/// the NovaPlay runtime folder.
 pub fn find_mpv() -> Option<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
-    if let Ok(path) = std::env::var("CLOUDTV_MPV") {
+    if let Ok(path) = std::env::var("NOVAPLAY_MPV") {
         candidates.push(PathBuf::from(path));
     }
     if let Ok(exe) = std::env::current_exe() {
@@ -690,11 +690,8 @@ pub fn find_mpv() -> Option<PathBuf> {
         }
     }
     if let Ok(local) = std::env::var("LOCALAPPDATA") {
-        candidates.push(PathBuf::from(&local).join("CloudTV").join("mpv").join("mpv.exe"));
+        candidates.push(PathBuf::from(&local).join("NovaPlay").join("mpv").join("mpv.exe"));
     }
-    candidates.push(PathBuf::from(
-        r"windows\CloudTv.Desktop\Assets\mpv\mpv.exe",
-    ));
     candidates.into_iter().find(|path| path.is_file())
 }
 

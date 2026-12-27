@@ -679,7 +679,7 @@ mod tests {
     fn live_probe_torrentio_and_knaben() {
         let client = reqwest::blocking::Client::builder()
             .timeout(std::time::Duration::from_secs(30))
-            .user_agent("CloudTV-Windows-GPUI/0.1")
+            .user_agent("NovaPlay-Windows-GPUI/0.1")
             .build()
             .unwrap();
         let settings = AppSettings::default();

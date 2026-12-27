@@ -10,7 +10,7 @@ const TMDB_BASE: &str = "https://tmdb.elfhosted.com/zh";
 pub fn http_client() -> Result<reqwest::blocking::Client> {
     reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(20))
-        .user_agent("CloudTV-Next/0.1")
+        .user_agent("NovaPlay-Next/0.1")
         .build()
         .context("building HTTP client")
 }

@@ -1,11 +1,11 @@
-//! Cache accounting and cleanup for CloudTV Next.
+//! Cache accounting and cleanup for NovaPlay.
 //!
 //! Magnet streaming data is disposable and can be many gigabytes per movie, so
 //! it is deleted when a playback session ends and stale directories are
 //! cleared at startup. Posters/subtitles are kept as an LRU-ish cache with
 //! hard size/file limits, and WebView2's transient cache folders are cleared
 //! without touching cookies/local storage. User data (state, sessions, mpv,
-//! legacy CloudTV folders) is never touched.
+//! legacy NovaPlay folders) is never touched.
 
 use std::fs;
 use std::path::{Path, PathBuf};
