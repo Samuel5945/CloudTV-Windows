@@ -197,7 +197,7 @@ cargo run --manifest-path .\windows-gpui\Cargo.toml --bin cloudtv-next
 ### 发现页磁力源补全、全屏与播放快捷键
 
 - TMDB `tmdb.top` 返回的热门条目通常没有 `imdb_id`，导致 Torrentio 直接跳过、Knaben 用中文名也匹配不到。现在打开详情先请求 `tmdb.elfhosted.com/zh/meta/{movie|series}/{id}.json` 补全 `imdb_id`，缺英文原名时再查 Cinemeta `name`，随后才查磁力源。实测发现页「沙丘3」从 0 个源变为 `tt31378509` + Knaben 候选「Dune.Part.Three.2026.1080p.CAM.EN-OnlyFlix」（903 做种）。
-- 全屏：点击「全屏」或按 **F11** 进入无边框全屏，**全屏时只渲染铺满整个窗口的视频画面**（侧栏、标题、播放按钮、磁力状态和字幕面板全部隐藏，不留内边距）；按 **F11** 或 **Esc** 回到普通播放页。窗口态 **Esc** 退出播放，播放页 **Space** 暂停/继续，**←/→** 跳转 ±10 秒。
+- 全屏（2026-12-27 改为四模式控件）：默认 / 宽屏 / 全屏 / 悬浮。全屏为无边框窗口，视频铺满窗口并保留底部控制条（之后鼠标不动会自动隐藏）。按 **F11** 或 **Esc** 回到普通播放页；默认窗口态 **Esc** 退出播放，播放页 **Space** 暂停/继续，**←/→** 跳转 ±10 秒。
 - 其他 UI 清理：长磁力文件名/网盘文件名截断，避免「磁力播放」按钮被挤出右侧；等待首帧时状态改为「正在缓冲…」，磁力状态行不再重复「磁力兜底」；侧栏历史图标从字体缺失的 `↺` 换成 `◷`。
 
 ### 缓存清理机制（防止越用越大）
@@ -233,3 +233,15 @@ cargo run --manifest-path .\windows-gpui\Cargo.toml --bin cloudtv-next
 - 可点击：收藏行整行可点 → 「查看详情 ›」打开影片详情；历史行整行可点 → 「继续播放 ›」直接续播（`resume_history`）。新播放会把片源引用写入 `history[].sourceId`（`cloudtv:` JSON：磁力 `{magnet,file_index,file_name}`、网盘自有 `{provider,fid,path,name}`、云分享 `{share,file…}`、本地文件 `{path}`）；旧版 `quark-<fid>` / `baidu-<fs_id>` 会自动通过 `quark_download_url` / `/CloudTV` 列表 + `baidu_playback_url` 重新解析；成功后从 `positionSeconds` 续播。
 - 实测：旧百度记录「银翼杀手2049」从历史整行点击直接进入播放页，显示「已从 0:04 继续播放」，mpv 启动且播放到 0:05/1:02:30；这是通过旧 `sourceId=baidu-…` → `/CloudTV` 查找 → dlink 解析得到的。**旧 Rust 版写入且 sourceId 为空的 4 条历史**（如「小鬼当家」）走 `resume_missing_source_history` 兜底：显示「正在自动查找可续播的磁力片源…」，自动用当前影片/季集调用 `sources::search`，取第一条磁力候选并重新挂钩 `pending_resume_position` 后直接播放；只有找不到候选或搜索失败时才留在详情页提示手动选源。调试 sandbox 里受写限制只验证到「已自动找到磁力片源并进入播放页启动」这一步，文件写入错误 os error 5 属测试环境，正常安装的 exe 不受此限。
 - 附带：播放页头部超长片名加 `flex_1 + min_w(0) + truncate`；`StateStore::save` 在 rename 被拒时会回退为直接写主文件，并保留保存失败提示（调试沙箱里若遇 os error 5 会直接显示）。
+
+### 播放控件、四种显示模式、发现页 Tab 与搜索细化（2026-12-27）
+
+- 新增共享 `render_player_controls`：顶部为可点击进度条（`player-progress`，canvas 记录实际 bounds，鼠标按下按 x 比例 `seek_absolute`；实时填充 `relative(progress)`），底部有播放/暂停、−10 秒、+10 秒、时间/播放状态、模式分段按钮「默认 / 宽屏 / 全屏 / 悬浮」和「退出播放」。默认页与全屏/宽屏/悬浮共用同一套控件；默认视频最小高度降为 190 以容纳进度条。
+- 模式（`set_player_mode`）：
+  - **默认**：原布局（侧栏 + 标题 + 视频 + 控件 + 字幕面板 + 标题栏）；
+  - **宽屏**：窗口大小不变，隐藏侧栏、顶栏、标题和字幕面板，视频占满内容区并保留底部控件；
+  - **全屏**：无边框系统全屏（3840×2160 实测），视频铺满，控件 dock 仍在底部；Esc/F11 或点「默认」退出；
+  - **悬浮**：`window.resize` 到 520×430 逻辑像素，再用 Win32 `SetWindowPos(HWND_TOPMOST|SWP_NOSIZE)` 移到屏幕右下；控件切换为紧凑三行（进度条 / 播放控制 / 模式行）；点「默认」恢复 1080×700 并在原屏幕位置、取消置顶（实测窗口 1044×920、恢复 2164×1460 内容完整）。
+- 非默认模式（宽屏/全屏/悬浮）控制条自动隐藏：player ticker 每 250ms 用 Win32 `GetCursorPos` 检测光标移动，移动即 `controls_visible=true` 并重置 2.6 秒超时；静止 2.6 秒后仅保留视频（悬浮实测隐藏/移动鼠标重新出现均在截图中验证）。默认模式控制条始终显示。悬浮窗仍可鼠标呼出控件后点「默认」恢复。
+- 发现页：去掉「热门电影 / 热门剧集」上下堆叠，改成顶部左右两个 Tab「电影 N / 剧集 N」；`discover_tab` 切换后只渲染当前 Tab 的卡片网格，不再需要上下翻动整页。
+- 搜索页细化：搜索框装在独立面板；结果区新增「找到 N 条「query」相关结果」+「全部 N / 电影 N / 剧集 N」筛选 Tab（`search_filter`，重新搜索归零），并按筛选渲染卡片；空查询、无结果、筛选无结果各有独立提示文案。

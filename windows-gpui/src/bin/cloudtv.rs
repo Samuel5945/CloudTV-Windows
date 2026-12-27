@@ -7,7 +7,7 @@ use cloudtv_next::cache;
 use cloudtv_next::cloud_stream::LocalCloudStream;
 use cloudtv_next::login;
 use cloudtv_next::models::{HistoryRecord, MediaItem, SourceCandidate};
-use cloudtv_next::player::{self, PlayerHandle};
+use cloudtv_next::player::{self, PlayerHandle, PlayerStatus};
 use cloudtv_next::sources;
 use cloudtv_next::state::{default_data_root, StateStore};
 use cloudtv_next::subtitles::{self, OnlineSubtitle};
@@ -16,12 +16,15 @@ use cloudtv_next::tmdb;
 use cloudtv_next::torrent::TorrentPlayback;
 use gpui::{
     AnyElement, App, Bounds, ClickEvent, Context, Entity, FocusHandle, FontWeight, KeyBinding,
-    ObjectFit, SharedString, Window, WindowBounds, WindowOptions, actions, canvas, div, img,
-    prelude::*, px, rgb, size,
+    MouseButton, MouseDownEvent, ObjectFit, Pixels, SharedString, Window, WindowBounds,
+    WindowOptions, actions, canvas, div, img, prelude::*, px, relative, rgb, size,
 };
 use gpui_platform::application;
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 const BG: u32 = 0x070d17;
 const SIDEBAR: u32 = 0x0b1422;
@@ -62,6 +65,14 @@ enum SettingToggle {
 enum CloudProvider {
     Quark,
     Baidu,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PlayerMode {
+    Default,
+    Wide,
+    Fullscreen,
+    Floating,
 }
 
 impl CloudProvider {
@@ -140,6 +151,15 @@ struct CloudTv {
     player_resumed_from: Option<f64>,
     poster_paths: HashMap<String, PathBuf>,
     is_fullscreen: bool,
+    theater_mode: bool,
+    floating_mode: bool,
+    floating_restore: Option<(i32, i32)>,
+    seek_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    controls_visible: bool,
+    controls_hide_deadline: Option<std::time::Instant>,
+    controls_last_cursor: Option<(i32, i32)>,
+    discover_tab: u8,
+    search_filter: u8,
     focus_handle: FocusHandle,
     cache_usage: cache::CacheUsage,
     cache_status: Option<String>,
@@ -225,6 +245,15 @@ impl CloudTv {
             player_resumed_from: None,
             poster_paths: HashMap::new(),
             is_fullscreen: false,
+            theater_mode: false,
+            floating_mode: false,
+            floating_restore: None,
+            seek_bounds: Rc::new(Cell::new(None)),
+            controls_visible: true,
+            controls_hide_deadline: None,
+            controls_last_cursor: None,
+            discover_tab: 0,
+            search_filter: 0,
             focus_handle,
             cache_usage,
             cache_status,
@@ -319,6 +348,7 @@ impl CloudTv {
     fn load_search(&mut self, cx: &mut Context<Self>) {
         let query = self.query_input.read(cx).text().to_string();
         self.search_query = query.trim().to_string();
+        self.search_filter = 0;
         self.search_error = None;
         if self.search_query.is_empty() {
             self.search_results.clear();
@@ -520,8 +550,20 @@ impl CloudTv {
             .flex_col()
             .gap_4()
             .child(div().text_3xl().font_weight(FontWeight::BOLD).text_color(rgb(TEXT)).child("搜索"))
-            .child(div().text_sm().text_color(rgb(MUTED)).child("在线 TMDB 搜索 · 支持中文输入（IME）"))
-            .child(div().flex().items_center().gap_3().child(input).child(search_button));
+            .child(div().text_sm().text_color(rgb(MUTED)).child("在线 TMDB 搜索 · 支持中文输入（IME）· 电影 / 剧集筛选"))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .rounded_lg()
+                    .bg(rgb(PANEL))
+                    .border_1()
+                    .border_color(rgb(0x1c2d48))
+                    .p_2()
+                    .child(input)
+                    .child(search_button),
+            );
 
         if self.search_loading {
             body = body.child(div().text_sm().text_color(rgb(MUTED)).child(format!("正在搜索「{}」…", self.search_query)));
@@ -543,12 +585,81 @@ impl CloudTv {
             if self.search_results.is_empty() {
                 body = body.child(
                     div()
+                        .rounded_lg()
+                        .bg(rgb(PANEL))
+                        .p_4()
                         .text_sm()
                         .text_color(rgb(MUTED))
-                        .child(format!("没有找到「{}」相关结果。", self.search_query)),
+                        .child(format!(
+                            "没有找到「{}」相关结果。换个片名、演员或类型试试。",
+                            self.search_query
+                        )),
                 );
             } else {
-                body = body.child(self.render_cards("搜索结果", &self.search_results, cx));
+                let total = self.search_results.len();
+                let movie_count = self
+                    .search_results
+                    .iter()
+                    .filter(|item| !item.is_series())
+                    .count();
+                let series_count = total - movie_count;
+                let filter = self.search_filter.min(2);
+                let filtered: Vec<MediaItem> = self
+                    .search_results
+                    .iter()
+                    .filter(|item| match filter {
+                        1 => !item.is_series(),
+                        2 => item.is_series(),
+                        _ => true,
+                    })
+                    .cloned()
+                    .collect();
+                let mut tabs = div().flex().items_center().gap_2();
+                for (value, label, count) in [
+                    (0u8, "全部", total),
+                    (1u8, "电影", movie_count),
+                    (2u8, "剧集", series_count),
+                ] {
+                    let active = filter == value;
+                    tabs = tabs.child(
+                        div()
+                            .id(format!("search-filter-{value}"))
+                            .px_3()
+                            .py_1()
+                            .rounded_md()
+                            .bg(if active { rgb(ACCENT_BG) } else { rgb(PANEL) })
+                            .border_1()
+                            .border_color(if active { rgb(ACCENT) } else { rgb(0x1c2d48) })
+                            .text_xs()
+                            .text_color(if active { rgb(ACCENT) } else { rgb(MUTED) })
+                            .font_weight(if active { FontWeight::SEMIBOLD } else { FontWeight::NORMAL })
+                            .cursor_pointer()
+                            .hover(|style| style.bg(rgb(PANEL_HOVER)))
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                this.search_filter = value;
+                                cx.notify();
+                            }))
+                            .child(format!("{label} {count}")),
+                    );
+                }
+                body = body.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_3()
+                        .flex_wrap()
+                        .child(div().text_sm().text_color(rgb(TEXT)).child(format!(
+                            "找到 {} 条「{}」相关结果",
+                            total, self.search_query
+                        )))
+                        .child(tabs),
+                );
+                if filtered.is_empty() {
+                    body = body.child(div().text_sm().text_color(rgb(MUTED)).child("当前筛选下没有结果。"));
+                } else {
+                    body = body.child(self.render_cards("", &filtered, cx));
+                }
             }
         } else if self.search_query.is_empty() && !self.search_loading {
             body = body.child(
@@ -556,9 +667,13 @@ impl CloudTv {
                     .rounded_lg()
                     .bg(rgb(PANEL))
                     .p_4()
-                    .text_sm()
-                    .text_color(rgb(MUTED))
-                    .child("输入片名后点「搜索」。中文输入走 GPUI IME 路径，已在 spike 中验证。"),
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(div().text_sm().text_color(rgb(TEXT)).child("输入片名、演员或类型后点「搜索」"))
+                    .child(div().text_xs().text_color(rgb(MUTED)).child(
+                        "支持中文输入法（IME）；结果可按「全部 / 电影 / 剧集」切换筛选。",
+                    )),
             );
         }
         body.into_any_element()
@@ -1437,9 +1552,11 @@ impl CloudTv {
         if self.page != Page::Player || self.player.is_none() {
             return;
         }
-        window.toggle_fullscreen();
-        self.is_fullscreen = !self.is_fullscreen;
-        cx.notify();
+        if self.is_fullscreen {
+            self.set_player_mode(PlayerMode::Default, window, cx);
+        } else {
+            self.set_player_mode(PlayerMode::Fullscreen, window, cx);
+        }
     }
 
     fn on_escape_player(
@@ -1451,13 +1568,162 @@ impl CloudTv {
         if self.page != Page::Player {
             return;
         }
+        if self.current_player_mode() == PlayerMode::Default {
+            self.stop_player(cx);
+        } else {
+            self.set_player_mode(PlayerMode::Default, window, cx);
+        }
+    }
+
+    fn current_player_mode(&self) -> PlayerMode {
         if self.is_fullscreen {
+            PlayerMode::Fullscreen
+        } else if self.floating_mode {
+            PlayerMode::Floating
+        } else if self.theater_mode {
+            PlayerMode::Wide
+        } else {
+            PlayerMode::Default
+        }
+    }
+
+    fn tick_player_controls_visibility(&mut self) {
+        if self.page != Page::Player || self.current_player_mode() == PlayerMode::Default {
+            self.controls_visible = true;
+            self.controls_hide_deadline = None;
+            self.controls_last_cursor = None;
+            return;
+        }
+        let mut point = WinPoint::default();
+        if unsafe { GetCursorPos(&mut point) } != 0 {
+            let cursor = (point.x, point.y);
+            if self.controls_last_cursor != Some(cursor) {
+                self.controls_last_cursor = Some(cursor);
+                self.controls_visible = true;
+                self.controls_hide_deadline = Some(
+                    std::time::Instant::now() + std::time::Duration::from_millis(2600),
+                );
+            }
+        }
+        if self
+            .controls_hide_deadline
+            .is_some_and(|deadline| std::time::Instant::now() >= deadline)
+        {
+            self.controls_visible = false;
+            self.controls_hide_deadline = None;
+        }
+    }
+
+    fn set_player_mode(
+        &mut self,
+        mode: PlayerMode,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.page != Page::Player || self.player.is_none() {
+            return;
+        }
+        if self.current_player_mode() == mode {
+            return;
+        }
+        if self.is_fullscreen && mode != PlayerMode::Fullscreen {
             window.toggle_fullscreen();
             self.is_fullscreen = false;
-            cx.notify();
-        } else {
-            self.stop_player(cx);
         }
+        if self.floating_mode && mode != PlayerMode::Floating {
+            self.restore_floating_window(window);
+        }
+        self.theater_mode = false;
+        match mode {
+            PlayerMode::Default => {}
+            PlayerMode::Wide => {
+                self.theater_mode = true;
+            }
+            PlayerMode::Fullscreen => {
+                if !self.is_fullscreen {
+                    window.toggle_fullscreen();
+                    self.is_fullscreen = true;
+                }
+            }
+            PlayerMode::Floating => {
+                self.enter_floating_window(window);
+            }
+        }
+        self.controls_visible = true;
+        self.controls_last_cursor = None;
+        if mode == PlayerMode::Default {
+            self.controls_hide_deadline = None;
+        } else {
+            self.controls_hide_deadline = Some(
+                std::time::Instant::now() + std::time::Duration::from_millis(2600),
+            );
+        }
+        cx.notify();
+    }
+
+    fn enter_floating_window(&mut self, window: &mut Window) {
+        let Some(hwnd) = window_hwnd(window) else {
+            self.notice = Some("无法获取窗口句柄，不能进入悬浮窗。".to_string());
+            return;
+        };
+        let mut saved_rect = WinRect::default();
+        unsafe {
+            let zoomed = IsZoomed(hwnd) != 0;
+            if zoomed {
+                ShowWindow(hwnd, SW_RESTORE);
+            }
+            if GetWindowRect(hwnd, &mut saved_rect) == 0 {
+                return;
+            }
+        }
+        self.floating_restore = Some((saved_rect.left, saved_rect.top));
+        window.resize(size(px(520.), px(430.)));
+        unsafe {
+            let mut rect = WinRect::default();
+            if GetWindowRect(hwnd, &mut rect) == 0 {
+                return;
+            }
+            let screen_w = GetSystemMetrics(0).max(800);
+            let screen_h = GetSystemMetrics(1).max(600);
+            let width = rect.right - rect.left;
+            let height = rect.bottom - rect.top;
+            let x = (screen_w - width - 24).max(0);
+            let y = (screen_h - height - 64).max(0);
+            SetWindowPos(
+                hwnd,
+                HWND_TOPMOST,
+                x,
+                y,
+                0,
+                0,
+                SWP_NOSIZE | SWP_SHOWWINDOW,
+            );
+        }
+        self.floating_mode = true;
+        self.theater_mode = false;
+    }
+
+    fn restore_floating_window(&mut self, window: &mut Window) {
+        if let Some((left, top)) = self.floating_restore.take() {
+            // Keep the restore predictable across DPI-scaled / maximized
+            // windows: return to the standard 1080x700 player window size
+            // anchored at the pre-floating screen origin.
+            window.resize(size(px(1080.), px(700.)));
+            if let Some(hwnd) = window_hwnd(window) {
+                unsafe {
+                    SetWindowPos(
+                        hwnd,
+                        HWND_NOTOPMOST,
+                        left,
+                        top,
+                        0,
+                        0,
+                        SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                    );
+                }
+            }
+        }
+        self.floating_mode = false;
     }
 
     fn on_toggle_play(&mut self, _: &TogglePlay, _window: &mut Window, cx: &mut Context<Self>) {
@@ -2075,6 +2341,7 @@ impl CloudTv {
                 let alive = this
                     .update(cx, |this, cx| {
                         if this.player.is_some() {
+                            this.tick_player_controls_visibility();
                             this.save_player_progress(5.0);
                             cx.notify();
                             true
@@ -2355,8 +2622,42 @@ impl CloudTv {
             body = body.child(div().text_sm().text_color(rgb(ACCENT)).child(notice.clone()));
         }
 
-        body = body.child(self.render_cards("热门电影", &self.movies, cx));
-        body = body.child(self.render_cards("热门剧集", &self.series, cx));
+        let active_tab = self.discover_tab.min(1);
+        let mut tabs = div().flex().items_center().gap_2();
+        for (index, label) in [(0u8, "电影"), (1u8, "剧集")] {
+            let active = active_tab == index;
+            let count = if index == 0 {
+                self.movies.len()
+            } else {
+                self.series.len()
+            };
+            tabs = tabs.child(
+                div()
+                    .id(format!("discover-tab-{index}"))
+                    .px_4()
+                    .py_2()
+                    .rounded_md()
+                    .bg(if active { rgb(ACCENT_BG) } else { rgb(PANEL) })
+                    .border_1()
+                    .border_color(if active { rgb(ACCENT) } else { rgb(0x1c2d48) })
+                    .text_sm()
+                    .font_weight(if active { FontWeight::SEMIBOLD } else { FontWeight::NORMAL })
+                    .text_color(if active { rgb(ACCENT) } else { rgb(MUTED) })
+                    .cursor_pointer()
+                    .hover(|style| style.bg(rgb(PANEL_HOVER)))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.discover_tab = index;
+                        cx.notify();
+                    }))
+                    .child(format!("{label}  {count}")),
+            );
+        }
+        body = body.child(tabs);
+        if active_tab == 0 {
+            body = body.child(self.render_cards("热门电影", &self.movies, cx));
+        } else {
+            body = body.child(self.render_cards("热门剧集", &self.series, cx));
+        }
         body
     }
 
@@ -2418,12 +2719,17 @@ impl CloudTv {
         if items.is_empty() && !self.loading {
             grid = grid.child(div().text_sm().text_color(rgb(MUTED)).child("暂无数据"));
         }
-        div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(div().text_xl().font_weight(FontWeight::SEMIBOLD).text_color(rgb(TEXT)).child(heading))
-            .child(grid)
+        let mut cards = div().flex().flex_col().gap_3();
+        if !heading.is_empty() {
+            cards = cards.child(
+                div()
+                    .text_xl()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgb(TEXT))
+                    .child(heading),
+            );
+        }
+        cards.child(grid)
     }
 
     fn render_detail(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -3661,6 +3967,233 @@ impl CloudTv {
 }
 
 impl CloudTv {
+    fn render_player_controls(
+        &self,
+        status: &PlayerStatus,
+        compact: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let duration = status.duration.max(0.0);
+        let progress = if duration > 0.0 {
+            (status.position / duration).clamp(0.0, 1.0) as f32
+        } else {
+            0.0
+        };
+        let bounds_store = self.seek_bounds.clone();
+        let progress_bar = div()
+            .id("player-progress")
+            .relative()
+            .h(px(if compact { 16. } else { 18. }))
+            .w_full()
+            .rounded_md()
+            .bg(rgb(PANEL))
+            .cursor_pointer()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                    if let Some(bounds) = this.seek_bounds.get() {
+                        if bounds.size.width.as_f32() > 0.0 {
+                            let ratio = ((event.position.x - bounds.origin.x).as_f32()
+                                / bounds.size.width.as_f32())
+                                .clamp(0.0, 1.0);
+                            if let Some(player) = &this.player {
+                                let duration = player.status().duration;
+                                if duration > 0.0 {
+                                    player.seek_absolute(duration * ratio as f64);
+                                }
+                            }
+                            cx.notify();
+                        }
+                    }
+                }),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .items_center()
+                    .child(
+                        div()
+                            .h(px(6.))
+                            .w(relative(progress))
+                            .rounded_md()
+                            .bg(rgb(ACCENT)),
+                    ),
+            )
+            .child(
+                canvas(
+                    move |bounds, _, _| {
+                        bounds_store.set(Some(bounds));
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .inset_0()
+                .size_full(),
+            );
+        let pause_button = div()
+            .id("player-pause")
+            .px_3()
+            .py_2()
+            .rounded_md()
+            .bg(rgb(ACCENT))
+            .text_color(rgb(0x06111e))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_sm()
+            .cursor_pointer()
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                if let Some(player) = &this.player {
+                    player.toggle_pause();
+                }
+                cx.notify();
+            }))
+            .child(if status.paused { "▶ 播放" } else { "⏸ 暂停" });
+        let back_button = div()
+            .id("player-back-10")
+            .px_3()
+            .py_2()
+            .rounded_md()
+            .bg(rgb(PANEL))
+            .text_sm()
+            .text_color(rgb(TEXT))
+            .cursor_pointer()
+            .hover(|style| style.bg(rgb(PANEL_HOVER)))
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                if let Some(player) = &this.player {
+                    player.seek_relative(-10.0);
+                }
+                cx.notify();
+            }))
+            .child(if compact { "−10s" } else { "−10 秒" });
+        let forward_button = div()
+            .id("player-forward-10")
+            .px_3()
+            .py_2()
+            .rounded_md()
+            .bg(rgb(PANEL))
+            .text_sm()
+            .text_color(rgb(TEXT))
+            .cursor_pointer()
+            .hover(|style| style.bg(rgb(PANEL_HOVER)))
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                if let Some(player) = &this.player {
+                    player.seek_relative(10.0);
+                }
+                cx.notify();
+            }))
+            .child(if compact { "+10s" } else { "+10 秒" });
+        let pause_status = if status.ended {
+            "播放结束".to_string()
+        } else if status.paused {
+            "已暂停".to_string()
+        } else if status.duration <= 0.0 {
+            "正在缓冲…".to_string()
+        } else {
+            "正在播放".to_string()
+        };
+        let time_status = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(div().text_sm().text_color(rgb(TEXT)).child(format!(
+                "{} / {}",
+                format_clock(status.position),
+                format_clock(status.duration)
+            )))
+            .child(div().text_xs().text_color(rgb(MUTED)).child(pause_status));
+        let current_mode = self.current_player_mode();
+        let mut mode_buttons = div().flex().items_center().gap_1().flex_wrap();
+        for (mode, label, id) in [
+            (PlayerMode::Default, "默认", "player-mode-default"),
+            (PlayerMode::Wide, "宽屏", "player-mode-wide"),
+            (PlayerMode::Fullscreen, "全屏", "player-mode-fullscreen"),
+            (PlayerMode::Floating, "悬浮", "player-mode-floating"),
+        ] {
+            let active = current_mode == mode;
+            mode_buttons = mode_buttons.child(
+                div()
+                    .id(id)
+                    .px_2()
+                    .py_1()
+                    .rounded_md()
+                    .bg(if active { rgb(ACCENT_BG) } else { rgb(PANEL) })
+                    .text_xs()
+                    .text_color(if active { rgb(ACCENT) } else { rgb(MUTED) })
+                    .font_weight(if active { FontWeight::SEMIBOLD } else { FontWeight::NORMAL })
+                    .cursor_pointer()
+                    .hover(|style| style.bg(rgb(PANEL_HOVER)))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.set_player_mode(mode, window, cx)
+                    }))
+                    .child(label),
+            );
+        }
+        let exit_button = div()
+            .id("player-controls-exit")
+            .px_2()
+            .py_1()
+            .rounded_md()
+            .bg(rgb(PANEL))
+            .text_xs()
+            .text_color(rgb(MUTED))
+            .cursor_pointer()
+            .hover(|style| style.bg(rgb(PANEL_HOVER)))
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                if this.current_player_mode() != PlayerMode::Default {
+                    this.set_player_mode(PlayerMode::Default, window, cx);
+                }
+                this.stop_player(cx);
+            }))
+            .child("退出播放");
+        let mut controls = div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .gap_2()
+            .child(progress_bar);
+        if compact {
+            controls = controls
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .flex_wrap()
+                        .child(pause_button)
+                        .child(back_button)
+                        .child(forward_button)
+                        .child(time_status),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .flex_wrap()
+                        .child(mode_buttons)
+                        .child(div().flex_1())
+                        .child(exit_button),
+                );
+        } else {
+            controls = controls.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .flex_wrap()
+                    .child(pause_button)
+                    .child(back_button)
+                    .child(forward_button)
+                    .child(time_status)
+                    .child(div().flex_1())
+                    .child(mode_buttons)
+                    .child(exit_button),
+            );
+        }
+        controls.into_any_element()
+    }
+
     fn render_player(&self, cx: &mut Context<Self>) -> AnyElement {
         let Some(player) = self.player.clone() else {
             let mut column = div()
@@ -3730,40 +4263,53 @@ impl CloudTv {
             return column.into_any_element();
         };
 
-        if self.is_fullscreen {
-            let fullscreen_video = player.clone();
-            return div()
-                .size_full()
-                .bg(rgb(0x000000))
-                .child(
-                    canvas(
-                        move |bounds, window, _| {
-                            fullscreen_video.place(bounds, window);
-                        },
-                        |_, _, _, _| {},
-                    )
-                    .size_full(),
-                )
-                .into_any_element();
-        }
-
         let status = player.status();
+        if self.current_player_mode() != PlayerMode::Default {
+            let mode = self.current_player_mode();
+            let cinema_video = player.clone();
+            let mut cinema = div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .flex_1()
+                .min_h(px(0.))
+                .w_full()
+                .child(
+                    div()
+                        .flex_1()
+                        .w_full()
+                        .min_h(px(160.))
+                        .rounded_md()
+                        .overflow_hidden()
+                        .bg(rgb(0x000000))
+                        .child(
+                            canvas(
+                                move |bounds, window, _| {
+                                    cinema_video.place(bounds, window);
+                                },
+                                |_, _, _, _| {},
+                            )
+                            .size_full(),
+                        ),
+                );
+            if self.controls_visible {
+                cinema = cinema.child(self.render_player_controls(
+                    &status,
+                    mode == PlayerMode::Floating,
+                    cx,
+                ));
+            }
+            if let Some(error) = &status.error {
+                cinema = cinema.child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(0xffc0cc))
+                        .child(format!("播放出错：{error}")),
+                );
+            }
+            return cinema.into_any_element();
+        }
         let video = player.clone();
-        let time_text = format!(
-            "{} / {}",
-            format_clock(status.position),
-            format_clock(status.duration)
-        );
-        let toggle_label = if status.paused { "▶ 播放" } else { "⏸ 暂停" };
-        let pause_status = if status.ended {
-            "播放结束".to_string()
-        } else if status.paused {
-            "已暂停".to_string()
-        } else if status.duration <= 0.0 {
-            "正在缓冲…".to_string()
-        } else {
-            "正在播放".to_string()
-        };
 
         let mut root = div()
             .flex()
@@ -3812,7 +4358,7 @@ impl CloudTv {
                 div()
                     .flex_1()
                     .w_full()
-                    .min_h(px(260.))
+                    .min_h(px(190.))
                     .rounded_lg()
                     .overflow_hidden()
                     .bg(rgb(0x000000))
@@ -3826,89 +4372,7 @@ impl CloudTv {
                         .size_full(),
                     ),
             )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .id("player-pause")
-                            .px_4()
-                            .py_2()
-                            .rounded_md()
-                            .bg(rgb(ACCENT))
-                            .text_color(rgb(0x06111e))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_sm()
-                            .cursor_pointer()
-                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                                if let Some(player) = &this.player {
-                                    player.toggle_pause();
-                                }
-                                cx.notify();
-                            }))
-                            .child(toggle_label),
-                    )
-                    .child(
-                        div()
-                            .id("player-back-10")
-                            .px_3()
-                            .py_2()
-                            .rounded_md()
-                            .bg(rgb(PANEL))
-                            .text_sm()
-                            .text_color(rgb(TEXT))
-                            .cursor_pointer()
-                            .hover(|style| style.bg(rgb(PANEL_HOVER)))
-                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                                if let Some(player) = &this.player {
-                                    player.seek_relative(-10.0);
-                                }
-                                cx.notify();
-                            }))
-                            .child("−10 秒"),
-                    )
-                    .child(
-                        div()
-                            .id("player-forward-10")
-                            .px_3()
-                            .py_2()
-                            .rounded_md()
-                            .bg(rgb(PANEL))
-                            .text_sm()
-                            .text_color(rgb(TEXT))
-                            .cursor_pointer()
-                            .hover(|style| style.bg(rgb(PANEL_HOVER)))
-                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                                if let Some(player) = &this.player {
-                                    player.seek_relative(10.0);
-                                }
-                                cx.notify();
-                            }))
-                            .child("+10 秒"),
-                    )
-                    .child(
-                        div()
-                            .id("player-fullscreen")
-                            .px_3()
-                            .py_2()
-                            .rounded_md()
-                            .bg(rgb(PANEL))
-                            .text_sm()
-                            .text_color(rgb(TEXT))
-                            .cursor_pointer()
-                            .hover(|style| style.bg(rgb(PANEL_HOVER)))
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                                window.toggle_fullscreen();
-                                this.is_fullscreen = !this.is_fullscreen;
-                                cx.notify();
-                            }))
-                            .child(if self.is_fullscreen { "退出全屏" } else { "全屏" }),
-                    )
-                    .child(div().text_sm().text_color(rgb(TEXT)).child(time_text))
-                    .child(div().text_xs().text_color(rgb(MUTED)).child(pause_status)),
-            );
+            .child(self.render_player_controls(&status, false, cx));
 
         if let Some(error) = &status.error {
             root = root.child(
@@ -4173,6 +4637,55 @@ fn history_source_json(value: serde_json::Value) -> String {
     format!("cloudtv:{value}")
 }
 
+#[repr(C)]
+#[derive(Default)]
+struct WinRect {
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct WinPoint {
+    x: i32,
+    y: i32,
+}
+
+const SW_RESTORE: i32 = 9;
+const SWP_NOSIZE: u32 = 0x0001;
+const SWP_NOACTIVATE: u32 = 0x0010;
+const SWP_SHOWWINDOW: u32 = 0x0040;
+const HWND_TOPMOST: *mut std::ffi::c_void = -1isize as *mut std::ffi::c_void;
+const HWND_NOTOPMOST: *mut std::ffi::c_void = -2isize as *mut std::ffi::c_void;
+
+#[link(name = "user32")]
+unsafe extern "system" {
+    fn IsZoomed(hwnd: *mut std::ffi::c_void) -> i32;
+    fn ShowWindow(hwnd: *mut std::ffi::c_void, command: i32) -> i32;
+    fn SetWindowPos(
+        hwnd: *mut std::ffi::c_void,
+        insert_after: *mut std::ffi::c_void,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+        flags: u32,
+    ) -> i32;
+    fn GetWindowRect(hwnd: *mut std::ffi::c_void, rect: *mut WinRect) -> i32;
+    fn GetSystemMetrics(index: i32) -> i32;
+    fn GetCursorPos(point: *mut WinPoint) -> i32;
+}
+
+fn window_hwnd(window: &Window) -> Option<*mut std::ffi::c_void> {
+    let handle = HasWindowHandle::window_handle(window).ok()?;
+    match handle.as_raw() {
+        RawWindowHandle::Win32(win32) => Some(win32.hwnd.get() as *mut std::ffi::c_void),
+        _ => None,
+    }
+}
+
 fn format_clock(seconds: f64) -> String {
     if !seconds.is_finite() || seconds <= 0.0 {
         return "0:00".to_string();
@@ -4243,7 +4756,8 @@ impl Render for CloudTv {
             Page::Player => self.render_player(cx),
         };
 
-        let cinematic = self.is_fullscreen && self.page == Page::Player;
+        let cinematic = self.page == Page::Player
+            && (self.is_fullscreen || self.theater_mode || self.floating_mode);
         let mut root = div().flex().size_full().bg(rgb(BG)).text_color(rgb(TEXT));
         if !cinematic {
             root = root.child(self.render_sidebar(cx));
@@ -4261,11 +4775,22 @@ impl Render for CloudTv {
                     .child("CLOUDTV NEXT  /  WINDOWS  /  GPUI"),
             );
         }
-        let area: AnyElement = if cinematic {
+        let area: AnyElement = if cinematic && self.is_fullscreen {
             div()
                 .flex_1()
                 .min_w(px(0.))
                 .min_h(px(0.))
+                .flex()
+                .flex_col()
+                .child(content)
+                .into_any_element()
+        } else if cinematic {
+            div()
+                .flex_1()
+                .min_w(px(0.))
+                .min_h(px(0.))
+                .px_3()
+                .py_3()
                 .flex()
                 .flex_col()
                 .child(content)
