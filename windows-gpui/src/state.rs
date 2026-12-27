@@ -54,6 +54,9 @@ impl StateStore {
             .position(|favorite| favorite.eq_ignore_ascii_case(id))
         {
             self.state.favorites.remove(index);
+            self.state
+                .favorite_titles
+                .retain(|key, _| !key.eq_ignore_ascii_case(id));
             let _ = self.save();
             false
         } else {
@@ -61,6 +64,17 @@ impl StateStore {
             let _ = self.save();
             true
         }
+    }
+
+    pub fn toggle_favorite_with_title(&mut self, id: &str, title: &str) -> bool {
+        let on = self.toggle_favorite(id);
+        if on {
+            self.state
+                .favorite_titles
+                .insert(id.to_string(), title.trim().to_string());
+            let _ = self.save();
+        }
+        on
     }
 
     pub fn is_favorite(&self, id: &str) -> bool {
@@ -163,14 +177,19 @@ fn save_state(root: &Path, state: &AppState) -> io::Result<()> {
     }
     match fs::rename(&temp, &primary) {
         Ok(()) => Ok(()),
-        Err(first_error) => {
-            // Some Windows configurations refuse rename-over-existing.
-            if primary.exists() {
-                fs::remove_file(&primary)?;
-                fs::rename(&temp, &primary)?;
-                Ok(())
-            } else {
-                Err(first_error)
+        Err(_) => {
+            // Some Windows setups deny rename-over-existing (including when
+            // another reader briefly holds the file). Fall back to writing the
+            // primary file directly instead of losing this save.
+            match fs::write(&primary, json.as_bytes()) {
+                Ok(()) => {
+                    let _ = fs::remove_file(&temp);
+                    Ok(())
+                }
+                Err(error) => {
+                    let _ = fs::remove_file(&temp);
+                    Err(error)
+                }
             }
         }
     }
@@ -223,6 +242,29 @@ mod tests {
                 .position_seconds,
             11.0
         );
+    }
+
+    #[test]
+    fn favorites_keep_display_title_and_history_title_round_trips() {
+        let root = test_root("favorite-title");
+        let mut store = StateStore::open(&root);
+        assert!(store.toggle_favorite_with_title("tmdb:771", "小鬼当家"));
+        assert_eq!(
+            store.state.favorite_titles.get("tmdb:771").map(String::as_str),
+            Some("小鬼当家")
+        );
+        let mut record = history("tt31378509", 0, 0, 12.0);
+        record.title = "沙丘3".into();
+        store.record_playback(record);
+        let reloaded = StateStore::open(&root);
+        assert_eq!(
+            reloaded.state.favorite_titles.get("tmdb:771").map(String::as_str),
+            Some("小鬼当家")
+        );
+        assert_eq!(reloaded.state.history[0].title, "沙丘3");
+        let mut store = reloaded;
+        assert!(!store.toggle_favorite_with_title("tmdb:771", "小鬼当家"));
+        assert!(store.state.favorite_titles.is_empty());
     }
 
     #[test]

@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
@@ -36,6 +37,7 @@ impl Default for AppSettings {
 #[serde(default, rename_all = "camelCase")]
 pub struct HistoryRecord {
     pub media_id: String,
+    pub title: String,
     pub source_id: String,
     pub source_label: String,
     pub provider_name: String,
@@ -51,6 +53,7 @@ impl Default for HistoryRecord {
     fn default() -> Self {
         Self {
             media_id: String::new(),
+            title: String::new(),
             source_id: String::new(),
             source_label: String::new(),
             provider_name: String::new(),
@@ -69,6 +72,7 @@ impl Default for HistoryRecord {
 pub struct AppState {
     pub schema_version: u32,
     pub favorites: Vec<String>,
+    pub favorite_titles: HashMap<String, String>,
     pub history: Vec<HistoryRecord>,
     pub settings: AppSettings,
 }
@@ -78,6 +82,7 @@ impl Default for AppState {
         Self {
             schema_version: 1,
             favorites: Vec::new(),
+            favorite_titles: HashMap::new(),
             history: Vec::new(),
             settings: AppSettings::default(),
         }

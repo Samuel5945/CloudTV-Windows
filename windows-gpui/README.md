@@ -100,7 +100,7 @@ cargo run --manifest-path .\windows-gpui\Cargo.toml --bin cloudtv-next
 - 新增 `src/player.rs`：创建 render-only 的 Win32 子窗口、以 `--wid` 启动 mpv.exe、经命名管道 JSON IPC 每 250 ms 读 `time-pos / duration / pause / eof-reached`；暂停/继续、±10 秒、全屏按钮和 250 ms 状态刷新已经接到 GPUI 播放页。
 - 进程归属：mpv 进入 `KILL_ON_JOB_CLOSE` 的 Job Object；退出播放页时 `PlayerHandle` Drop 会停掉 IPC worker、结束并等待 mpv、销毁子窗口。
 - 实测（截图 `docs/rewrite-player.png`）：`cloudtv-next --play <本地视频>` 打开播放页，Sintel 预告片正常显示；点「暂停」显示 `0:22 / 0:52 · 已暂停`，点「+10 秒」后变为 `0:32 / 0:52`（画面同时跳到新位置）；点「退出播放」后 `Get-Process mpv` 为空。`cargo test --lib` 仍是 7 passed + 1 ignored。
-- 当前输入：`--play <path>` 本地文件，或详情页候选的「磁力播放」（见下节）。网盘直链与 Range 服务后续已接入（见夸克网盘/云分享章节）；`cargo test --lib` 当前 10 passed + 8 ignored。
+- 当前输入：`--play <path>` 本地文件，或详情页候选的「磁力播放」（见下节）。网盘直链与 Range 服务后续已接入（见夸克网盘/云分享章节）；`cargo test --lib` 当前 14 passed + 9 ignored。
 
 ![重写版播放页](docs/rewrite-player.png)
 
@@ -132,7 +132,7 @@ cargo run --manifest-path .\windows-gpui\Cargo.toml --bin cloudtv-next
 - `prepare_quark_share_playback` 移植 C# `QuarkAccountService.PreparePlaybackAsync`：在夸克网盘 `TVCloud/<shareId>/` 里找同名同大小的文件，已存在就直接复用；否则取新 token 后调用 `sharepage/save`、轮询 `task_id`、必要时回查目录，最后取下载 URL。返回的 URL 仍走 `cloud_stream.rs` 的本地 Range 代理给 mpv。
 - 详情页新增「云分享 · 夸克网盘（优先）」区：点「搜索夸克云分享」（关键词是当前影片标题）→ 分享列表（备注/提取码/来源/链接）→「查看文件」→ 文件列表（路径、大小）→「转存并播放」；长备注截到 64 字，避免撑坏布局。
 - 实测：详情页《星际穿越》点搜索得到夸克分享；「查看文件」解析出 `Interstellar.2014.BluRay.1080p.x265.10bit.2Audio.MNHF-FRDS.mkv`（8.47 GB）。截图 `docs/rewrite-cloud-share-files.png`。网络探针实测搜索「沙丘」返回 8 条、首个分享解析出 10 个视频；对已有文件 `https://pan.quark.cn/s/23a0174e7eb9`（70.22 GB Interstellar）执行 `prepare_quark_share_playback` 成功走复用路径并拿到 `dl-pc-zb.drive.quark.cn` 下载 URL，**没有往用户的网盘新增文件**。
-- **新建转存已实写验证**（ignored 探针 `live_probe_quark_fresh_transfer`）：分享 `https://pan.quark.cn/s/83a867ba90d2` 里的 25,208,266 字节 `Love Death and Robots S02E06 All Through The House.mkv` 走完整的 token → fresh token → save → 轮询 task → 下载 URL 路径；随后在用户夸克 `TVCloud/83a867ba90d2/` 里列出同名同大小文件，并拿到 `dl-pc-zb.pds.quark.cn` 的播放 URL。这个 24 MB 测试文件留在用户的夸克网盘 TVCloud 下作为验证痕迹。Rust 登录窗口与百度云分享后续已接入；`cargo test --lib` 当前 **10 passed, 8 ignored**。
+- **新建转存已实写验证**（ignored 探针 `live_probe_quark_fresh_transfer`）：分享 `https://pan.quark.cn/s/83a867ba90d2` 里的 25,208,266 字节 `Love Death and Robots S02E06 All Through The House.mkv` 走完整的 token → fresh token → save → 轮询 task → 下载 URL 路径；随后在用户夸克 `TVCloud/83a867ba90d2/` 里列出同名同大小文件，并拿到 `dl-pc-zb.pds.quark.cn` 的播放 URL。这个 24 MB 测试文件留在用户的夸克网盘 TVCloud 下作为验证痕迹。Rust 登录窗口与百度云分享后续已接入；`cargo test --lib` 当前 **14 passed, 9 ignored**。
 
 ![重写版夸克云分享文件列表](docs/rewrite-cloud-share-files.png)
 
@@ -223,3 +223,12 @@ cargo run --manifest-path .\windows-gpui\Cargo.toml --bin cloudtv-next
 - 整个分享卡片左半部分（标题/备注区域）也可以点击，不再只能点右边的小按钮；解析中显示「解析中…」、失败显示「重试」、转存中显示「转存中…」并禁止折叠，避免状态错乱；异步解析/转存结果带 generation 校验，切换分享或折叠后不会被旧结果打断。
 - 加载/转存提示按 provider 显示「夸克 / 百度」及对应目标目录（夸克 TVCloud / 百度 /CloudTV），不再把百度分享显示成「正在解析夸克分享…」「转存到夸克网盘」。
 - 实测「小鬼当家」：点第一条卡片后文件列表在其内部展开（6 个视频，按钮完整可见、有蓝色选中框），再点头部可折叠；「查看文件」按钮随后恢复。
+
+### 字幕匹配、历史/收藏标题与历史直接续播（2026-12-27）
+
+- 字幕匹配：新增 `subtitles::rank_subtitles`，按中文优先 → English → 其它排序，同语言内按资源名词元重合、分辨率（1080p/2160p…）、来源（BluRay/REMUX/WEB-DL/HDRip/CAM…）、年份、发布组、集数标记（错误季集重罚）和广告/预告片噪声（1XBET、ADS、SAMPLE、TRAILER 扣分）打分。实测 Dune 3：`Dune.Part.Three.2026.1080p.CAM.x264-DKS.srt` 排在原始 API 第一条广告命名的字幕之前；单测覆盖中文优先、版本匹配、集数与广告。
+- 自动加载：设置新增「自动匹配并加载字幕」（`autoAlignSubtitles`，默认开）。播放开始后自动搜索；有中文取最高分中文，否则取最高分 English，下载并 `sub-add`；手动搜索只排序不自动切换。字幕搜索和下载带 generation 校验，切换影片后旧结果不会落到新播放器里；排版加上「推荐 ·」和排序说明。
+- 历史标题：`HistoryRecord.title` 保存播放时的搜索标题（如「小鬼当家」「沙丘3」），旧记录没有标题时打开历史/收藏会用 TMDB 单条详情（tt/tmdb id）或搜索（旧 slug / local 文件名）补全并写回 `favorite_titles` / `history[].title`；列表不会再直接显示 `tmdb:771`、`tt31378509`、转存文件夹名。实测旧收藏 `tmdb:771` 显示「小鬼当家」，旧历史 `blade-runner-2049` 显示「银翼杀手2049」。
+- 可点击：收藏行整行可点 → 「查看详情 ›」打开影片详情；历史行整行可点 → 「继续播放 ›」直接续播（`resume_history`）。新播放会把片源引用写入 `history[].sourceId`（`cloudtv:` JSON：磁力 `{magnet,file_index,file_name}`、网盘自有 `{provider,fid,path,name}`、云分享 `{share,file…}`、本地文件 `{path}`）；旧版 `quark-<fid>` / `baidu-<fs_id>` 会自动通过 `quark_download_url` / `/CloudTV` 列表 + `baidu_playback_url` 重新解析；成功后从 `positionSeconds` 续播。
+- 实测：旧百度记录「银翼杀手2049」从历史整行点击直接进入播放页，显示「已从 0:04 继续播放」，mpv 启动且播放到 0:05/1:02:30；这是通过旧 `sourceId=baidu-…` → `/CloudTV` 查找 → dlink 解析得到的。**旧 Rust 版写入且 sourceId 为空的 4 条历史**（如「小鬼当家」）暂时无法无源续播，点击会退回详情并提示重新选片；这次重新播放后就会写入片源引用。
+- 附带：播放页头部超长片名加 `flex_1 + min_w(0) + truncate`；`StateStore::save` 在 rename 被拒时会回退为直接写主文件，并保留保存失败提示（调试沙箱里若遇 os error 5 会直接显示）。

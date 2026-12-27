@@ -55,6 +55,7 @@ enum SettingToggle {
     Torrentio,
     Knaben,
     QuarkShares,
+    AutoSubtitles,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -142,11 +143,16 @@ struct CloudTv {
     focus_handle: FocusHandle,
     cache_usage: cache::CacheUsage,
     cache_status: Option<String>,
+    saved_title_pending: usize,
+    saved_title_attempted: std::collections::HashSet<String>,
+    pending_history_source_id: Option<String>,
+    pending_resume_position: Option<f64>,
     subtitle_results: Vec<OnlineSubtitle>,
     subtitle_loading: bool,
     subtitle_error: Option<String>,
     subtitle_message: Option<String>,
     subtitle_delay: f64,
+    subtitle_generation: u64,
 }
 
 impl CloudTv {
@@ -221,11 +227,16 @@ impl CloudTv {
             focus_handle,
             cache_usage,
             cache_status,
+            saved_title_pending: 0,
+            saved_title_attempted: std::collections::HashSet::new(),
+            pending_history_source_id: None,
+            pending_resume_position: None,
             subtitle_results: Vec::new(),
             subtitle_loading: false,
             subtitle_error: None,
             subtitle_message: None,
             subtitle_delay: 0.0,
+            subtitle_generation: 0,
         };
         app.load_discover(cx);
         app
@@ -564,32 +575,699 @@ impl CloudTv {
             .cloned();
         match item {
             Some(item) => {
-                self.share_keyword = if !item.title.trim().is_empty() {
-                    item.title.clone()
-                } else {
-                    item.original_title.clone()
-                };
-                self.share_results.clear();
-                self.share_loading = false;
-                self.share_error = None;
-                self.share_searched = false;
-                self.share_open_url = None;
-                self.share_files.clear();
-                self.share_files_loading = false;
-                self.share_files_error = None;
-                self.share_play_pending = false;
-                self.share_generation = self.share_generation.wrapping_add(1);
-                self.share_files_generation = self.share_files_generation.wrapping_add(1);
-                self.selected = Some(item.clone());
-                self.page = Page::Detail;
-                self.notice = None;
-                self.load_detail_and_sources(item, cx);
+                self.show_detail_item(item, cx);
             }
             None => {
                 self.notice = Some("没有找到这个条目（片源/详情加载将在下一步接入）".to_string());
             }
         }
         cx.notify();
+    }
+
+    fn show_detail_item(&mut self, item: MediaItem, cx: &mut Context<Self>) {
+        self.player = None;
+        self.magnet = None;
+        self.cloud_proxy = None;
+        self.share_keyword = if !item.title.trim().is_empty() {
+            item.title.clone()
+        } else {
+            item.original_title.clone()
+        };
+        self.share_results.clear();
+        self.share_loading = false;
+        self.share_error = None;
+        self.share_searched = false;
+        self.share_open_url = None;
+        self.share_files.clear();
+        self.share_files_loading = false;
+        self.share_files_error = None;
+        self.share_play_pending = false;
+        self.share_generation = self.share_generation.wrapping_add(1);
+        self.share_files_generation = self.share_files_generation.wrapping_add(1);
+        self.selected = Some(item.clone());
+        self.page = Page::Detail;
+        self.notice = None;
+        self.load_detail_and_sources(item, cx);
+        cx.notify();
+    }
+
+    fn loaded_item_title(&self, id: &str) -> Option<String> {
+        self.movies
+            .iter()
+            .chain(self.series.iter())
+            .chain(self.search_results.iter())
+            .find(|item| item.id.eq_ignore_ascii_case(id))
+            .map(|item| {
+                if !item.title.trim().is_empty() {
+                    item.title.clone()
+                } else {
+                    item.original_title.clone()
+                }
+            })
+            .filter(|title| !title.trim().is_empty())
+    }
+
+    fn favorite_for_item(&self, item: &MediaItem) -> Option<String> {
+        for id in &self.store.state.favorites {
+            if id.eq_ignore_ascii_case(&item.id)
+                || (!item.imdb_id.trim().is_empty() && id.eq_ignore_ascii_case(item.imdb_id.trim()))
+            {
+                return Some(id.clone());
+            }
+        }
+        // Legacy favorites may still use a tmdb id while an enriched detail
+        // page has switched to its tt id. Match by stored/loaded title too.
+        let title = if !item.title.trim().is_empty() {
+            item.title.trim()
+        } else {
+            item.original_title.trim()
+        };
+        if !title.is_empty() {
+            for id in &self.store.state.favorites {
+                let stored_title = self
+                    .store
+                    .state
+                    .favorite_titles
+                    .get(id)
+                    .map(String::as_str)
+                    .unwrap_or("")
+                    .trim();
+                let loaded_title = self.loaded_item_title(id).unwrap_or_default();
+                if stored_title.eq_ignore_ascii_case(title)
+                    || loaded_title.trim().eq_ignore_ascii_case(title)
+                {
+                    return Some(id.clone());
+                }
+            }
+        }
+        None
+    }
+
+    fn saved_title_refreshing_placeholder(&self) -> String {
+        if self.saved_title_pending > 0 {
+            "正在识别影片名…".to_string()
+        } else {
+            "未命名影片（点击识别）".to_string()
+        }
+    }
+
+    /// Resolve human-readable titles for legacy Favorites/History ids such as
+    /// `tmdb:771`, old catalogue slugs and `local:<filename>`.
+    fn refresh_saved_titles(&mut self, cx: &mut Context<Self>) {
+        let mut pending: Vec<(String, String)> = Vec::new();
+        let mut changed = false;
+        let favorite_ids = self.store.state.favorites.clone();
+        for id in favorite_ids {
+            if self
+                .store
+                .state
+                .favorite_titles
+                .get(&id)
+                .is_some_and(|title| !title.trim().is_empty())
+            {
+                continue;
+            }
+            if let Some(title) = self.loaded_item_title(&id) {
+                self.store.state.favorite_titles.insert(id, title);
+                changed = true;
+            } else {
+                pending.push((id.clone(), tmdb::saved_title_hint(&id)));
+            }
+        }
+        let history_len = self.store.state.history.len();
+        for index in 0..history_len {
+            if !self.store.state.history[index].title.trim().is_empty() {
+                continue;
+            }
+            let id = self.store.state.history[index].media_id.clone();
+            if let Some(title) = self.loaded_item_title(&id) {
+                self.store.state.history[index].title = title;
+                changed = true;
+            } else if let Some(title) = self
+                .store
+                .state
+                .favorite_titles
+                .get(&id)
+                .filter(|title| !title.trim().is_empty())
+                .cloned()
+            {
+                self.store.state.history[index].title = title;
+                changed = true;
+            } else {
+                pending.push((id.clone(), tmdb::saved_title_hint(&id)));
+            }
+        }
+        if changed {
+            if let Err(error) = self.store.save() {
+                self.notice = Some(format!("保存影片名失败：{error}"));
+            }
+        }
+        let mut unique = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for entry in pending {
+            let key = entry.0.to_ascii_lowercase();
+            if seen.insert(key.clone()) && self.saved_title_attempted.insert(key) {
+                unique.push(entry);
+            }
+        }
+        if unique.is_empty() {
+            return;
+        }
+        self.saved_title_pending = self.saved_title_pending.saturating_add(unique.len());
+        cx.notify();
+        for (id, hint) in unique {
+            let id_for_task = id.clone();
+            let task = cx.background_spawn(async move {
+                let client = tmdb::http_client()?;
+                tmdb::resolve_saved_item(
+                    &client,
+                    &id_for_task,
+                    if hint.is_empty() { None } else { Some(hint.as_str()) },
+                )
+            });
+            let id_for_ui = id;
+            cx.spawn(async move |this, cx| {
+                let result = task.await;
+                let _ = this.update(cx, |this, cx| {
+                    this.saved_title_pending = this.saved_title_pending.saturating_sub(1);
+                    if let Ok(item) = result {
+                        let title = if !item.title.trim().is_empty() {
+                            item.title
+                        } else {
+                            item.original_title
+                        };
+                        if !title.trim().is_empty() {
+                            let mut changed = false;
+                            if this
+                                .store
+                                .state
+                                .favorites
+                                .iter()
+                                .any(|favorite| favorite.eq_ignore_ascii_case(&id_for_ui))
+                            {
+                                this.store
+                                    .state
+                                    .favorite_titles
+                                    .insert(id_for_ui.clone(), title.clone());
+                                changed = true;
+                            }
+                            for record in &mut this.store.state.history {
+                                if record.media_id.eq_ignore_ascii_case(&id_for_ui)
+                                    && record.title.trim().is_empty()
+                                {
+                                    record.title = title.clone();
+                                    changed = true;
+                                }
+                            }
+                            if changed {
+                                if let Err(error) = this.store.save() {
+                                    this.notice = Some(format!("保存影片名失败：{error}"));
+                                }
+                            }
+                        }
+                    }
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
+    }
+
+    fn open_saved_item(&mut self, id: &str, title_hint: Option<&str>, cx: &mut Context<Self>) {
+        if let Some(item) = self
+            .movies
+            .iter()
+            .chain(self.series.iter())
+            .chain(self.search_results.iter())
+            .find(|item| item.id.eq_ignore_ascii_case(id))
+            .cloned()
+        {
+            self.show_detail_item(item, cx);
+            return;
+        }
+        let id_owned = id.to_string();
+        let hint_owned = title_hint.map(str::to_string);
+        self.notice = Some("正在识别影片并打开…".to_string());
+        cx.notify();
+        let task = cx.background_spawn(async move {
+            let client = tmdb::http_client()?;
+            tmdb::resolve_saved_item(&client, &id_owned, hint_owned.as_deref())
+        });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                match result {
+                    Ok(item) => {
+                        this.notice = None;
+                        this.show_detail_item(item, cx);
+                    }
+                    Err(error) => {
+                        this.notice = Some(format!("无法打开这部影片：{error:#}"));
+                        cx.notify();
+                    }
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn resume_history(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(record) = self.store.state.history.get(index).cloned() else {
+            return;
+        };
+        let title_hint = if !record.title.trim().is_empty() {
+            record.title.clone()
+        } else {
+            self.loaded_item_title(&record.media_id).unwrap_or_default()
+        };
+        let item = self
+            .movies
+            .iter()
+            .chain(self.series.iter())
+            .chain(self.search_results.iter())
+            .find(|item| item.id.eq_ignore_ascii_case(&record.media_id))
+            .cloned()
+            .unwrap_or_else(|| MediaItem {
+                id: record.media_id.clone(),
+                imdb_id: if record.media_id.to_ascii_lowercase().starts_with("tt") {
+                    record.media_id.clone()
+                } else {
+                    String::new()
+                },
+                title: title_hint.clone(),
+                kind: "movie".to_string(),
+                ..Default::default()
+            });
+        self.detail_season = record.season;
+        self.detail_episode = record.episode;
+        self.selected = Some(item);
+        self.player = None;
+        self.magnet = None;
+        self.cloud_proxy = None;
+        self.player_error = None;
+
+        let source = record.source_id.trim().to_string();
+        if let Some(payload) = source.strip_prefix("cloudtv:") {
+            if let Ok(value) = serde_json::from_str::<serde_json::Value>(payload) {
+                match value.get("kind").and_then(|kind| kind.as_str()).unwrap_or("") {
+                    "file" => {
+                        let path = value.get("path").and_then(|path| path.as_str()).unwrap_or("");
+                        if path.is_empty() || !Path::new(path).is_file() {
+                            self.notice = Some("这条历史对应的本地文件已不存在。".to_string());
+                            cx.notify();
+                            return;
+                        }
+                        self.pending_resume_position = Some(record.position_seconds);
+                        self.start_player(window, path, &title_hint, cx);
+                        return;
+                    }
+                    "own" => {
+                        self.resume_own_history(record, value, window, cx);
+                        return;
+                    }
+                    "share" => {
+                        self.resume_share_history(record, value, window, cx);
+                        return;
+                    }
+                    "magnet" => {
+                        self.resume_magnet_history(record, value, window, cx);
+                        return;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if source.starts_with("quark-") || source.starts_with("baidu-") {
+            self.resume_legacy_cloud_history(record, window, cx);
+            return;
+        }
+        self.notice = Some("这条旧历史没有保存可续播的片源，已打开详情，请重新选择片源。".to_string());
+        let hint = if record.title.trim().is_empty() {
+            None
+        } else {
+            Some(record.title.clone())
+        };
+        self.open_saved_item(&record.media_id, hint.as_deref(), cx);
+    }
+
+    fn resume_own_history(
+        &mut self,
+        record: HistoryRecord,
+        value: serde_json::Value,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let provider = value
+            .get("provider")
+            .and_then(|value| value.as_str())
+            .unwrap_or("quark")
+            .to_string();
+        let fid = value.get("fid").and_then(|value| value.as_str()).unwrap_or("").to_string();
+        let path = value.get("path").and_then(|value| value.as_str()).unwrap_or("").to_string();
+        let name = value.get("name").and_then(|value| value.as_str()).unwrap_or("").to_string();
+        let session = if provider == "baidu" {
+            self.baidu_session.clone()
+        } else {
+            self.cloud_session.clone()
+        };
+        let Some(session) = session else {
+            self.notice = Some("网盘登录会话已失效，已打开详情，请重新选择片源。".to_string());
+            cx.notify();
+            return;
+        };
+        if player::find_mpv().is_none() {
+            self.notice = Some("找不到 mpv.exe，无法继续播放。".to_string());
+            cx.notify();
+            return;
+        }
+        let cookie = session.cookie.clone();
+        let cookie_for_player = session.cookie.clone();
+        let provider_for_task = provider.clone();
+        let fid_for_task = fid.clone();
+        let path_for_task = path.clone();
+        let task = cx.background_spawn(async move {
+            if provider_for_task == "baidu" {
+                cloud::baidu_playback_url(&cookie, &path_for_task, &fid)
+            } else {
+                cloud::quark_download_url(&cookie, &fid_for_task)
+            }
+        });
+        let source_id = record.source_id.clone();
+        let source_label = if record.source_label.trim().is_empty() {
+            "网盘续播".to_string()
+        } else {
+            record.source_label.clone()
+        };
+        let provider_name = if record.provider_name.trim().is_empty() {
+            if provider == "baidu" { "百度网盘" } else { "夸克网盘" }.to_string()
+        } else {
+            record.provider_name.clone()
+        };
+        let title = if !record.title.trim().is_empty() {
+            record.title.clone()
+        } else {
+            "网盘文件".to_string()
+        };
+        let file_name = if name.trim().is_empty() { title } else { name };
+        let position = record.position_seconds;
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                match result {
+                    Ok(url) => {
+                        let headers: Vec<(String, String)> = if provider == "baidu" {
+                            vec![("User-Agent".to_string(), "netdisk".to_string())]
+                        } else {
+                            cloud::quark_player_headers(&cookie_for_player)
+                                .into_iter()
+                                .map(|(name, value)| (name.to_string(), value))
+                                .collect()
+                        };
+                        this.pending_history_source_id = Some(source_id.clone());
+                        this.pending_resume_position = Some(position);
+                        if let Err(error) = this.start_cloud_proxy_playback(
+                            window,
+                            url,
+                            file_name.clone(),
+                            headers,
+                            &source_label,
+                            &provider_name,
+                            cx,
+                        ) {
+                            this.notice = Some(format!("续播失败：{error}"));
+                        }
+                    }
+                    Err(error) => {
+                        this.notice = Some(format!("续播失败：{error:#}"));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn resume_share_history(
+        &mut self,
+        record: HistoryRecord,
+        value: serde_json::Value,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let field = |key: &str| {
+            value
+                .get(key)
+                .and_then(|value| value.as_str())
+                .unwrap_or("")
+                .to_string()
+        };
+        let provider = field("provider");
+        let share = CloudShare {
+            provider: provider.clone(),
+            url: field("url"),
+            password: field("password"),
+            note: field("note"),
+            source: field("source"),
+        };
+        let file = CloudShareFile {
+            name: field("file_name"),
+            path: field("file_path"),
+            size: value.get("size").and_then(|value| value.as_i64()).unwrap_or(0),
+            fid: field("fid"),
+            fid_token: field("fid_token"),
+            parent_id: field("parent_id"),
+        };
+        let is_baidu = provider.eq_ignore_ascii_case("baidu");
+        let session = if is_baidu {
+            self.baidu_session.clone()
+        } else {
+            self.cloud_session.clone()
+        };
+        let Some(session) = session else {
+            self.notice = Some("网盘登录会话已失效，请重新选择片源。".to_string());
+            cx.notify();
+            return;
+        };
+        if player::find_mpv().is_none() {
+            self.notice = Some("找不到 mpv.exe，无法继续播放。".to_string());
+            cx.notify();
+            return;
+        }
+        let file_name = file.name.clone();
+        let cookie = session.cookie.clone();
+        let cookie_for_player = session.cookie.clone();
+        let task = cx.background_spawn(async move {
+            if is_baidu {
+                cloud::prepare_baidu_share_playback(&cookie, &share, &file)
+            } else {
+                cloud::prepare_quark_share_playback(&cookie, &share, &file)
+            }
+        });
+        let source_id = record.source_id.clone();
+        let source_label = if record.source_label.trim().is_empty() {
+            "云分享续播".to_string()
+        } else {
+            record.source_label.clone()
+        };
+        let provider_name = if record.provider_name.trim().is_empty() {
+            if is_baidu { "百度网盘" } else { "夸克网盘" }.to_string()
+        } else {
+            record.provider_name.clone()
+        };
+        let position = record.position_seconds;
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                match result {
+                    Ok(url) => {
+                        let headers: Vec<(String, String)> = if is_baidu {
+                            vec![("User-Agent".to_string(), "netdisk".to_string())]
+                        } else {
+                            cloud::quark_player_headers(&cookie_for_player)
+                                .into_iter()
+                                .map(|(name, value)| (name.to_string(), value))
+                                .collect()
+                        };
+                        this.pending_history_source_id = Some(source_id.clone());
+                        this.pending_resume_position = Some(position);
+                        if let Err(error) = this.start_cloud_proxy_playback(
+                            window,
+                            url,
+                            file_name.clone(),
+                            headers,
+                            &source_label,
+                            &provider_name,
+                            cx,
+                        ) {
+                            this.notice = Some(format!("续播失败：{error}"));
+                        }
+                    }
+                    Err(error) => {
+                        this.notice = Some(format!("续播失败：{error:#}"));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn resume_magnet_history(
+        &mut self,
+        record: HistoryRecord,
+        value: serde_json::Value,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let magnet = value
+            .get("magnet")
+            .and_then(|value| value.as_str())
+            .unwrap_or("")
+            .to_string();
+        if magnet.trim().is_empty() {
+            self.notice = Some("这条历史缺少磁力链接，无法续播。".to_string());
+            cx.notify();
+            return;
+        }
+        let file_index = value
+            .get("file_index")
+            .and_then(|value| value.as_i64())
+            .map(|index| index as i32);
+        let file_name = value
+            .get("file_name")
+            .and_then(|value| value.as_str())
+            .filter(|name| !name.trim().is_empty())
+            .unwrap_or(&record.title)
+            .to_string();
+        if player::find_mpv().is_none() {
+            self.notice = Some("找不到 mpv.exe，无法继续播放。".to_string());
+            cx.notify();
+            return;
+        }
+        self.player_title = file_name;
+        self.cloud_proxy = None;
+        self.pending_history_source_id = Some(record.source_id.clone());
+        self.pending_resume_position = Some(record.position_seconds);
+        let cache_session = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        let cache_root = self
+            .store
+            .root
+            .join("torrent-cache")
+            .join(format!("session-{}-{cache_session}", std::process::id()));
+        match TorrentPlayback::start(magnet, file_index, cache_root) {
+            Ok(playback) => {
+                self.magnet = Some(playback);
+                self.page = Page::Player;
+                self.spawn_magnet_ticker(window, cx);
+            }
+            Err(error) => {
+                self.player_error = Some(format!("续播启动磁力失败：{error:#}"));
+                self.page = Page::Player;
+            }
+        }
+        cx.notify();
+    }
+
+    fn resume_legacy_cloud_history(
+        &mut self,
+        record: HistoryRecord,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let source = record.source_id.trim().to_string();
+        let (provider, file_id) = if let Some(id) = source.strip_prefix("quark-") {
+            ("quark", id.to_string())
+        } else if let Some(id) = source.strip_prefix("baidu-") {
+            ("baidu", id.to_string())
+        } else {
+            return;
+        };
+        let is_baidu = provider == "baidu";
+        let session = if is_baidu {
+            self.baidu_session.clone()
+        } else {
+            self.cloud_session.clone()
+        };
+        let Some(session) = session else {
+            self.notice = Some("网盘登录会话已失效，请重新选择片源。".to_string());
+            cx.notify();
+            return;
+        };
+        if player::find_mpv().is_none() {
+            self.notice = Some("找不到 mpv.exe，无法继续播放。".to_string());
+            cx.notify();
+            return;
+        }
+        let cookie = session.cookie.clone();
+        let cookie_for_player = session.cookie.clone();
+        let title = if record.title.trim().is_empty() {
+            "网盘文件".to_string()
+        } else {
+            record.title.clone()
+        };
+        let task = cx.background_spawn(async move {
+            if is_baidu {
+                let files = cloud::list_baidu_folder(&cookie, "/CloudTV")?;
+                let file = files
+                    .into_iter()
+                    .find(|file| file.fid == file_id)
+                    .ok_or_else(|| anyhow::anyhow!("在百度网盘 /CloudTV 中找不到这条历史文件"))?;
+                let url = cloud::baidu_playback_url(&cookie, &file.path, &file.fid)?;
+                Ok::<_, anyhow::Error>((url, file.name))
+            } else {
+                let url = cloud::quark_download_url(&cookie, &file_id)?;
+                Ok((url, title))
+            }
+        });
+        let source_label = if record.source_label.trim().is_empty() {
+            "网盘续播".to_string()
+        } else {
+            record.source_label.clone()
+        };
+        let provider_name = if record.provider_name.trim().is_empty() {
+            if is_baidu { "百度网盘" } else { "夸克网盘" }.to_string()
+        } else {
+            record.provider_name.clone()
+        };
+        let position = record.position_seconds;
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                match result {
+                    Ok((url, file_name)) => {
+                        let headers: Vec<(String, String)> = if is_baidu {
+                            vec![("User-Agent".to_string(), "netdisk".to_string())]
+                        } else {
+                            cloud::quark_player_headers(&cookie_for_player)
+                                .into_iter()
+                                .map(|(name, value)| (name.to_string(), value))
+                                .collect()
+                        };
+                        this.pending_history_source_id = Some(source.clone());
+                        this.pending_resume_position = Some(position);
+                        if let Err(error) = this.start_cloud_proxy_playback(
+                            window,
+                            url,
+                            file_name,
+                            headers,
+                            &source_label,
+                            &provider_name,
+                            cx,
+                        ) {
+                            this.notice = Some(format!("续播失败：{error}"));
+                        }
+                    }
+                    Err(error) => {
+                        this.notice = Some(format!("续播失败：{error:#}"));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn load_detail_and_sources(&mut self, item: MediaItem, cx: &mut Context<Self>) {
@@ -831,6 +1509,9 @@ impl CloudTv {
         if page == Page::Settings {
             self.cache_usage = cache::usage(&self.store.root);
         }
+        if page == Page::Favorites || page == Page::History {
+            self.refresh_saved_titles(cx);
+        }
         if page == Page::Cloud {
             self.cloud_session = cloud::load_session(&self.store.root, "quark");
             self.baidu_session = cloud::load_session(&self.store.root, "baidu");
@@ -955,6 +1636,13 @@ impl CloudTv {
         let file_path = file.path.clone();
         let cookie_for_task = session.cookie.clone();
         let cookie_for_player = session.cookie.clone();
+        let history_source = history_source_json(serde_json::json!({
+            "kind": "own",
+            "provider": provider.key(),
+            "fid": file_id.clone(),
+            "path": file_path.clone(),
+            "name": file_name.clone(),
+        }));
         let task = cx.background_spawn(async move {
             match provider {
                 CloudProvider::Quark => cloud::quark_download_url(&cookie_for_task, &file_id),
@@ -995,6 +1683,8 @@ impl CloudTv {
                                             this.player_title = file_name.clone();
                                             this.player_error = None;
                                             this.page = Page::Player;
+                                            this.pending_history_source_id = Some(history_source.clone());
+                                            this.pending_resume_position = None;
                                             this.begin_playback(
                                                 match provider {
                                                     CloudProvider::Quark => "夸克网盘自有文件",
@@ -1038,7 +1728,7 @@ impl CloudTv {
         .detach();
     }
 
-    fn load_subtitles(&mut self, cx: &mut Context<Self>) {
+    fn load_subtitles(&mut self, auto: bool, cx: &mut Context<Self>) {
         let Some(item) = self.selected.clone() else {
             self.subtitle_error = Some("当前播放没有关联的影片信息，无法搜索在线字幕。".to_string());
             cx.notify();
@@ -1051,19 +1741,51 @@ impl CloudTv {
         };
         let season = self.playback_season;
         let episode = self.playback_episode;
+        let player_file_name = self.player_title.clone();
+        let extra_titles = vec![item.title.clone(), item.original_title.clone()];
+        self.subtitle_generation = self.subtitle_generation.wrapping_add(1);
+        let generation = self.subtitle_generation;
         self.subtitle_loading = true;
         self.subtitle_error = None;
         self.subtitle_message = None;
         cx.notify();
-        let task = cx.background_spawn(async move { subtitles::search(&item, season, episode) });
+        let task = cx.background_spawn(async move {
+            let mut results = subtitles::search(&item, season, episode)?;
+            subtitles::rank_subtitles(
+                &mut results,
+                &player_file_name,
+                &extra_titles,
+                season,
+                episode,
+            );
+            Ok::<_, anyhow::Error>(results)
+        });
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |this, cx| {
+                if generation != this.subtitle_generation {
+                    return;
+                }
                 this.subtitle_loading = false;
                 match result {
                     Ok(results) => {
+                        let auto_index = if auto && this.store.state.settings.auto_align_subtitles {
+                            results
+                                .iter()
+                                .position(|subtitle| subtitle.language_label() == "中文")
+                                .or_else(|| {
+                                    results
+                                        .iter()
+                                        .position(|subtitle| subtitle.language_label() == "English")
+                                })
+                        } else {
+                            None
+                        };
                         this.subtitle_results = results;
                         this.subtitle_error = None;
+                        if let Some(index) = auto_index {
+                            this.apply_subtitle(index, cx);
+                        }
                     }
                     Err(error) => {
                         this.subtitle_results.clear();
@@ -1081,6 +1803,7 @@ impl CloudTv {
             return;
         };
         let data_root = self.store.root.clone();
+        let generation = self.subtitle_generation;
         self.subtitle_error = None;
         self.subtitle_message = Some(format!("正在下载字幕：{}", subtitle.display_text()));
         cx.notify();
@@ -1088,6 +1811,9 @@ impl CloudTv {
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |this, cx| {
+                if generation != this.subtitle_generation {
+                    return;
+                }
                 match result {
                     Ok(path) => {
                         let name = path
@@ -1142,22 +1868,42 @@ impl CloudTv {
         self.playback_episode = episode;
         self.last_saved_position = 0.0;
         let resume = self
-            .store
-            .state
-            .history
-            .iter()
-            .find(|record| {
-                record.media_id.eq_ignore_ascii_case(&media_id)
-                    && record.season == season
-                    && record.episode == episode
-            })
-            .map(|record| (record.position_seconds, record.duration_seconds))
-            .filter(|(position, duration)| {
-                *position >= 5.0 && (*duration <= 0.0 || *position < *duration * 0.95)
+            .pending_resume_position
+            .take()
+            .filter(|position| *position > 0.0)
+            .map(|position| (position, 0.0))
+            .or_else(|| {
+                self.store
+                    .state
+                    .history
+                    .iter()
+                    .find(|record| {
+                        record.media_id.eq_ignore_ascii_case(&media_id)
+                            && record.season == season
+                            && record.episode == episode
+                    })
+                    .map(|record| (record.position_seconds, record.duration_seconds))
+                    .filter(|(position, duration)| {
+                        *position >= 5.0 && (*duration <= 0.0 || *position < *duration * 0.95)
+                    })
             });
         self.player_resumed_from = resume.map(|(position, _)| position);
+        let media_title = self
+            .selected
+            .as_ref()
+            .map(|item| {
+                if !item.title.trim().is_empty() {
+                    item.title.clone()
+                } else {
+                    item.original_title.clone()
+                }
+            })
+            .filter(|title| !title.trim().is_empty())
+            .unwrap_or_default();
         self.store.record_playback(HistoryRecord {
             media_id,
+            title: media_title,
+            source_id: self.pending_history_source_id.take().unwrap_or_default(),
             source_label: source_label.to_string(),
             provider_name: provider_name.to_string(),
             season,
@@ -1171,6 +1917,7 @@ impl CloudTv {
                 player.seek_absolute(position);
             }
         }
+        self.subtitle_generation = self.subtitle_generation.wrapping_add(1);
         self.subtitle_results.clear();
         self.subtitle_loading = false;
         self.subtitle_error = None;
@@ -1181,7 +1928,7 @@ impl CloudTv {
             .as_ref()
             .is_some_and(|item| item.imdb_id.trim().to_ascii_lowercase().starts_with("tt"))
         {
-            self.load_subtitles(cx);
+            self.load_subtitles(true, cx);
         }
     }
 
@@ -1235,6 +1982,10 @@ impl CloudTv {
                 self.player = Some(handle);
                 self.player_title = title.to_string();
                 self.page = Page::Player;
+                self.pending_history_source_id = Some(history_source_json(serde_json::json!({
+                    "kind": "file",
+                    "path": media,
+                })));
                 self.begin_playback("本地文件", "本地", cx);
                 window.focus(&self.focus_handle, cx);
                 self.spawn_player_ticker(cx);
@@ -1296,6 +2047,9 @@ impl CloudTv {
             SettingToggle::QuarkShares => {
                 settings.search_quark_shares = !settings.search_quark_shares
             }
+            SettingToggle::AutoSubtitles => {
+                settings.auto_align_subtitles = !settings.auto_align_subtitles
+            }
         }
         self.notice = match self.store.save() {
             Ok(()) => Some("设置已保存".to_string()),
@@ -1331,6 +2085,13 @@ impl CloudTv {
         self.cloud_proxy = None;
         self.player_error = None;
         self.player_title = candidate.file_name.clone();
+        self.pending_history_source_id = Some(history_source_json(serde_json::json!({
+            "kind": "magnet",
+            "magnet": candidate.magnet_uri.clone(),
+            "file_index": candidate.file_index,
+            "file_name": candidate.file_name.clone(),
+        })));
+        self.pending_resume_position = None;
         let cache_session = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|duration| duration.as_nanos())
@@ -1599,6 +2360,13 @@ impl CloudTv {
             return div().text_color(rgb(MUTED)).child("没有选中的条目").into_any_element();
         };
         let id = item.id.clone();
+        let favorite_title = if !item.title.trim().is_empty() {
+            item.title.clone()
+        } else {
+            item.original_title.clone()
+        };
+        let favorite_existing = self.favorite_for_item(item);
+        let is_favorite = favorite_existing.is_some();
         div()
             .flex()
             .flex_col()
@@ -1651,11 +2419,17 @@ impl CloudTv {
                             .text_color(rgb(ACCENT))
                             .cursor_pointer()
                             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                let on = this.store.toggle_favorite(&id);
+                                let on = if let Some(existing) = favorite_existing.clone() {
+                                    this.store.toggle_favorite(&existing);
+                                    false
+                                } else {
+                                    this.store
+                                        .toggle_favorite_with_title(&id, &favorite_title)
+                                };
                                 this.notice = Some(if on { "已收藏".into() } else { "已取消收藏".into() });
                                 cx.notify();
                             }))
-                            .child(if self.store.is_favorite(&item.id) { "★ 已收藏" } else { "☆ 收藏" }),
+                            .child(if is_favorite { "★ 已收藏" } else { "☆ 收藏" }),
                     ),
             )
             .into_any_element()
@@ -1735,6 +2509,20 @@ impl CloudTv {
         let file_name = file.name.clone();
         let cookie_for_task = session.cookie.clone();
         let cookie_for_player = session.cookie.clone();
+        let history_source = history_source_json(serde_json::json!({
+            "kind": "share",
+            "provider": share.provider,
+            "url": share.url,
+            "password": share.password,
+            "note": share.note,
+            "source": share.source,
+            "file_name": file.name,
+            "file_path": file.path,
+            "size": file.size,
+            "fid": file.fid,
+            "fid_token": file.fid_token,
+            "parent_id": file.parent_id,
+        }));
         let task = cx.background_spawn(async move {
             if is_baidu {
                 cloud::prepare_baidu_share_playback(&cookie_for_task, &share, &file)
@@ -1766,6 +2554,8 @@ impl CloudTv {
                         } else {
                             ("夸克云分享", "夸克云分享")
                         };
+                        this.pending_history_source_id = Some(history_source.clone());
+                        this.pending_resume_position = None;
                         if let Err(error) = this.start_cloud_proxy_playback(
                             window,
                             url,
@@ -2507,42 +3297,103 @@ impl CloudTv {
         column.into_any_element()
     }
 
-    fn render_favorites(&self) -> impl IntoElement {
+    fn render_favorites(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let mut list = div().flex().flex_col().gap_2();
         if self.store.state.favorites.is_empty() {
             list = list.child(div().text_sm().text_color(rgb(MUTED)).child("还没有收藏。"));
         }
-        for id in &self.store.state.favorites {
-            list = list.child(div().rounded_md().bg(rgb(PANEL)).px_3().py_2().text_sm().text_color(rgb(TEXT)).child(id.clone()));
+        for (index, id) in self.store.state.favorites.iter().enumerate() {
+            let resolved_title = self
+                .store
+                .state
+                .favorite_titles
+                .get(id)
+                .cloned()
+                .filter(|title| !title.trim().is_empty())
+                .or_else(|| self.loaded_item_title(id));
+            let title = resolved_title
+                .clone()
+                .unwrap_or_else(|| self.saved_title_refreshing_placeholder());
+            let click_id = id.clone();
+            let click_hint = resolved_title;
+            list = list.child(
+                div()
+                    .id(SharedString::from(format!("favorite-row-{index}")))
+                    .rounded_md()
+                    .bg(rgb(PANEL))
+                    .px_4()
+                    .py_3()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .cursor_pointer()
+                    .hover(|style| style.bg(rgb(PANEL_HOVER)))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.open_saved_item(&click_id, click_hint.as_deref(), cx)
+                    }))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_sm()
+                                    .text_color(rgb(TEXT))
+                                    .child(title),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgb(MUTED))
+                                    .child("收藏的影片 · 点击查看详情"),
+                            ),
+                    )
+                    .child(div().flex_none().text_xs().text_color(rgb(ACCENT)).child("查看详情 ›")),
+            );
         }
         div()
             .flex()
             .flex_col()
             .gap_4()
             .child(div().text_3xl().font_weight(FontWeight::BOLD).text_color(rgb(TEXT)).child("收藏"))
+            .child(if let Some(notice) = &self.notice {
+                div()
+                    .text_sm()
+                    .text_color(rgb(ACCENT))
+                    .child(notice.clone())
+                    .into_any_element()
+            } else {
+                div().into_any_element()
+            })
             .child(list)
     }
 
-    fn render_history(&self) -> impl IntoElement {
+    fn render_history(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let mut list = div().flex().flex_col().gap_2();
         if self.store.state.history.is_empty() {
             list = list.child(div().text_sm().text_color(rgb(MUTED)).child("还没有播放记录。"));
         }
-        for record in &self.store.state.history {
-            let title = self
-                .movies
-                .iter()
-                .chain(self.series.iter())
-                .chain(self.search_results.iter())
-                .find(|item| item.id.eq_ignore_ascii_case(&record.media_id))
-                .map(|item| item.title.clone())
-                .unwrap_or_else(|| {
-                    record
-                        .media_id
-                        .strip_prefix("local:")
-                        .unwrap_or(&record.media_id)
-                        .to_string()
-                });
+        for (index, record) in self.store.state.history.iter().enumerate() {
+            let resolved_title = if !record.title.trim().is_empty() {
+                Some(record.title.clone())
+            } else {
+                self.loaded_item_title(&record.media_id).or_else(|| {
+                    self.store
+                        .state
+                        .favorite_titles
+                        .get(&record.media_id)
+                        .cloned()
+                        .filter(|title| !title.trim().is_empty())
+                })
+            };
+            let title = resolved_title
+                .clone()
+                .unwrap_or_else(|| self.saved_title_refreshing_placeholder());
             let episode = if record.season > 0 || record.episode > 0 {
                 format!("  ·  S{:02}E{:02}", record.season, record.episode)
             } else {
@@ -2561,26 +3412,48 @@ impl CloudTv {
             let detail = format!("{position}  ·  {provider}  ·  {}", record.source_label);
             list = list.child(
                 div()
+                    .id(SharedString::from(format!("history-row-{index}")))
                     .rounded_md()
                     .bg(rgb(PANEL))
                     .px_4()
                     .py_3()
                     .flex()
-                    .flex_col()
-                    .gap_1()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .cursor_pointer()
+                    .hover(|style| style.bg(rgb(PANEL_HOVER)))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.resume_history(index, window, cx)
+                    }))
                     .child(
                         div()
-                            .truncate()
-                            .text_sm()
-                            .text_color(rgb(TEXT))
-                            .child(format!("{title}{episode}")),
+                            .flex_1()
+                            .min_w(px(0.))
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_sm()
+                                    .text_color(rgb(TEXT))
+                                    .child(format!("{title}{episode}")),
+                            )
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_xs()
+                                    .text_color(rgb(MUTED))
+                                    .child(detail),
+                            ),
                     )
                     .child(
                         div()
-                            .truncate()
+                            .flex_none()
                             .text_xs()
-                            .text_color(rgb(MUTED))
-                            .child(detail),
+                            .text_color(rgb(ACCENT))
+                            .child("继续播放 ›"),
                     ),
             );
         }
@@ -2589,6 +3462,15 @@ impl CloudTv {
             .flex_col()
             .gap_4()
             .child(div().text_3xl().font_weight(FontWeight::BOLD).text_color(rgb(TEXT)).child("历史"))
+            .child(if let Some(notice) = &self.notice {
+                div()
+                    .text_sm()
+                    .text_color(rgb(ACCENT))
+                    .child(notice.clone())
+                    .into_any_element()
+            } else {
+                div().into_any_element()
+            })
             .child(list)
     }
 
@@ -2628,6 +3510,13 @@ impl CloudTv {
                 "夸克云分享搜索",
                 "影片详情页的「搜索夸克云分享」",
                 s.search_quark_shares,
+            ))
+            .child(settings_toggle(
+                cx,
+                SettingToggle::AutoSubtitles,
+                "自动匹配并加载字幕",
+                "播放时按语言、分辨率、版本和资源名匹配度选择一条并在后台加载",
+                s.auto_align_subtitles,
             ))
             .child(div().text_sm().text_color(rgb(TEXT)).child("缓存与空间"))
             .child(
@@ -2817,7 +3706,16 @@ impl CloudTv {
                     .items_center()
                     .justify_between()
                     .gap_3()
-                    .child(div().text_xl().font_weight(FontWeight::SEMIBOLD).text_color(rgb(TEXT)).child(self.player_title.clone()))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .truncate()
+                            .text_xl()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(TEXT))
+                            .child(self.player_title.clone()),
+                    )
                     .child(
                         div()
                             .id("player-exit")
@@ -2998,7 +3896,9 @@ impl CloudTv {
                             .text_xs()
                             .text_color(rgb(ACCENT))
                             .cursor_pointer()
-                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.load_subtitles(cx)))
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                this.load_subtitles(false, cx)
+                            }))
                             .child("搜索字幕"),
                     )
                     .child(
@@ -3049,8 +3949,16 @@ impl CloudTv {
                 .child(div().text_xs().text_color(rgb(ACCENT)).child(message.clone()));
         }
         let mut subtitle_rows = div().flex().flex_col().gap_1();
+        if !self.subtitle_results.is_empty() {
+            subtitle_rows = subtitle_rows.child(div().text_xs().text_color(rgb(FAINT)).child(
+                "按中文优先 · 分辨率/版本/资源名匹配度排序",
+            ));
+        }
         for (index, subtitle) in self.subtitle_results.iter().take(3).enumerate() {
             let mut label = subtitle.display_text();
+            if index == 0 {
+                label = format!("推荐 · {label}");
+            }
             if label.chars().count() > 90 {
                 label = format!("{}…", label.chars().take(90).collect::<String>());
             }
@@ -3135,6 +4043,10 @@ fn fetch_and_cache_poster(root: &Path, url: &str) -> anyhow::Result<(String, Pat
     Ok((url.to_string(), path))
 }
 
+fn history_source_json(value: serde_json::Value) -> String {
+    format!("cloudtv:{value}")
+}
+
 fn format_clock(seconds: f64) -> String {
     if !seconds.is_finite() || seconds <= 0.0 {
         return "0:00".to_string();
@@ -3198,8 +4110,8 @@ impl Render for CloudTv {
             Page::Home => self.render_home(cx).into_any_element(),
             Page::Search => self.render_search(cx),
             Page::Cloud => self.render_cloud(cx),
-            Page::Favorites => self.render_favorites().into_any_element(),
-            Page::History => self.render_history().into_any_element(),
+            Page::Favorites => self.render_favorites(cx).into_any_element(),
+            Page::History => self.render_history(cx).into_any_element(),
             Page::Settings => self.render_settings(cx).into_any_element(),
             Page::Detail => self.render_detail(cx),
             Page::Player => self.render_player(cx),

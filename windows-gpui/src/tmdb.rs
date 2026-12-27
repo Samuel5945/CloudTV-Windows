@@ -243,6 +243,90 @@ fn fetch_cinemeta_name(
         .map(str::to_string)
 }
 
+/// Turn a stored favorite/history id (or a release filename) into a query
+/// suitable for TMDB search. Bare ids are left empty for direct id lookup.
+pub fn saved_title_hint(id: &str) -> String {
+    let raw = id.strip_prefix("local:").unwrap_or(id).trim();
+    if raw.is_empty() {
+        return String::new();
+    }
+    let lower = raw.to_ascii_lowercase();
+    if lower.starts_with("tt") || lower.starts_with("tmdb:") {
+        return String::new();
+    }
+    let stem = std::path::Path::new(raw)
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or(raw);
+    let spaced = stem.replace(['.', '_', '-'], " ");
+    let spaced = spaced.split_whitespace().collect::<Vec<_>>().join(" ");
+    for marker in [" (19", " (20"] {
+        if let Some(position) = spaced.find(marker) {
+            if position >= 2 {
+                return spaced[..position].trim().to_string();
+            }
+        }
+    }
+    spaced
+}
+
+/// Resolve an id/title persisted in Favorites or History into a full item
+/// (for example an old bare `tmdb:771` favorite or a legacy slug).
+pub fn resolve_saved_item(
+    client: &reqwest::blocking::Client,
+    id: &str,
+    title_hint: Option<&str>,
+) -> Result<MediaItem> {
+    let id = id.trim();
+    if id.is_empty() {
+        return Err(anyhow!("收藏/历史缺少影片标识。"));
+    }
+    let lower = id.to_ascii_lowercase();
+    let mut hint = title_hint.unwrap_or("").trim().to_string();
+    if hint.is_empty() {
+        hint = saved_title_hint(id);
+    }
+    if lower.starts_with("tt") || lower.starts_with("tmdb:") {
+        for kind in ["movie", "series"] {
+            let stub = MediaItem {
+                id: id.to_string(),
+                kind: kind.to_string(),
+                title: if hint.is_empty() { id.to_string() } else { hint.clone() },
+                ..Default::default()
+            };
+            if let Ok(item) = fetch_details(client, &stub) {
+                if !item.title.trim().is_empty() {
+                    return Ok(item);
+                }
+            }
+        }
+    }
+    if hint.is_empty() {
+        hint = id.replace(['-', '_'], " ");
+    }
+    let mut results = search(client, &hint, None)?;
+    if results.is_empty() && hint.split_whitespace().count() > 4 {
+        let shorter = hint
+            .split_whitespace()
+            .take(4)
+            .collect::<Vec<_>>()
+            .join(" ");
+        results = search(client, &shorter, None)?;
+    }
+    let Some(chosen) = results
+        .iter()
+        .find(|item| {
+            item.title.eq_ignore_ascii_case(&hint)
+                || item.original_title.eq_ignore_ascii_case(&hint)
+        })
+        .cloned()
+        .or_else(|| results.first().cloned())
+    else {
+        return Err(anyhow!("没有找到「{hint}」对应的影片。"));
+    };
+    Ok(fetch_details(client, &chosen).unwrap_or(chosen))
+}
+
 fn text(meta: &Value, key: &str) -> Option<String> {
     match meta.get(key)? {
         Value::String(value) => Some(value.clone()),
@@ -303,5 +387,16 @@ mod tests {
         assert_eq!(item.genres, vec!["科幻", "冒险"]);
         assert!(item.is_online);
         assert!(!item.is_series());
+    }
+
+    #[test]
+    fn saved_ids_become_searchable_title_hints() {
+        assert_eq!(saved_title_hint("tmdb:771"), "");
+        assert_eq!(saved_title_hint("tt0816692"), "");
+        assert_eq!(saved_title_hint("blade-runner-2049"), "blade runner 2049");
+        assert_eq!(
+            saved_title_hint("local:Interstellar (2014) - 2160p UHD BluRay.mkv"),
+            "Interstellar"
+        );
     }
 }
