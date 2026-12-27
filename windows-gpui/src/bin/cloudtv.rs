@@ -14,8 +14,9 @@ use cloudtv_next::text_input::{self, TextInput};
 use cloudtv_next::tmdb;
 use cloudtv_next::torrent::TorrentPlayback;
 use gpui::{
-    AnyElement, App, Bounds, ClickEvent, Context, Entity, FontWeight, ObjectFit, SharedString,
-    Window, WindowBounds, WindowOptions, canvas, div, img, prelude::*, px, rgb, size,
+    AnyElement, App, Bounds, ClickEvent, Context, Entity, FocusHandle, FontWeight, KeyBinding,
+    ObjectFit, SharedString, Window, WindowBounds, WindowOptions, actions, canvas, div, img,
+    prelude::*, px, rgb, size,
 };
 use gpui_platform::application;
 use std::collections::HashMap;
@@ -30,6 +31,11 @@ const MUTED: u32 = 0x8ea3bf;
 const FAINT: u32 = 0x5d718b;
 const ACCENT: u32 = 0x7dccff;
 const ACCENT_BG: u32 = 0x14314a;
+
+actions!(
+    cloudtv_ui,
+    [ToggleFullscreen, EscapePlayer, TogglePlay, SeekBack, SeekForward]
+);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
@@ -132,6 +138,7 @@ struct CloudTv {
     player_resumed_from: Option<f64>,
     poster_paths: HashMap<String, PathBuf>,
     is_fullscreen: bool,
+    focus_handle: FocusHandle,
     subtitle_results: Vec<OnlineSubtitle>,
     subtitle_loading: bool,
     subtitle_error: Option<String>,
@@ -143,6 +150,7 @@ impl CloudTv {
     fn new(cx: &mut Context<Self>) -> Self {
         let store = StateStore::open(default_data_root());
         let query_input = cx.new(|cx| TextInput::new(cx, "搜索片名、演员、类型…"));
+        let focus_handle = cx.focus_handle();
         let cloud_session = cloud::load_session(&store.root, "quark");
         let baidu_session = cloud::load_session(&store.root, "baidu");
         let mut app = Self {
@@ -198,6 +206,7 @@ impl CloudTv {
             player_resumed_from: None,
             poster_paths: HashMap::new(),
             is_fullscreen: false,
+            focus_handle,
             subtitle_results: Vec::new(),
             subtitle_loading: false,
             subtitle_error: None,
@@ -637,6 +646,71 @@ impl CloudTv {
         .detach();
     }
 
+    fn on_toggle_fullscreen(
+        &mut self,
+        _: &ToggleFullscreen,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.page != Page::Player || self.player.is_none() {
+            return;
+        }
+        window.toggle_fullscreen();
+        self.is_fullscreen = !self.is_fullscreen;
+        cx.notify();
+    }
+
+    fn on_escape_player(
+        &mut self,
+        _: &EscapePlayer,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.page != Page::Player {
+            return;
+        }
+        if self.is_fullscreen {
+            window.toggle_fullscreen();
+            self.is_fullscreen = false;
+            cx.notify();
+        } else {
+            self.stop_player(cx);
+        }
+    }
+
+    fn on_toggle_play(&mut self, _: &TogglePlay, _window: &mut Window, cx: &mut Context<Self>) {
+        if self.page != Page::Player {
+            return;
+        }
+        if let Some(player) = &self.player {
+            player.toggle_pause();
+        }
+        cx.notify();
+    }
+
+    fn on_seek_relative_key(
+        &mut self,
+        delta: f64,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.page != Page::Player {
+            return;
+        }
+        if let Some(player) = &self.player {
+            player.seek_relative(delta);
+        }
+        cx.notify();
+    }
+
+    fn on_seek_back(&mut self, _: &SeekBack, window: &mut Window, cx: &mut Context<Self>) {
+        self.on_seek_relative_key(-10.0, window, cx);
+    }
+
+    fn on_seek_forward(&mut self, _: &SeekForward, window: &mut Window, cx: &mut Context<Self>) {
+        self.on_seek_relative_key(10.0, window, cx);
+    }
+
     fn active_cloud_session(&self) -> Option<&CloudSession> {
         match self.cloud_provider {
             CloudProvider::Quark => self.cloud_session.as_ref(),
@@ -876,6 +950,7 @@ impl CloudTv {
                                                 provider.label(),
                                                 cx,
                                             );
+                                            window.focus(&this.focus_handle, cx);
                                             this.spawn_player_ticker(cx);
                                         }
                                         Err(error) => {
@@ -1108,6 +1183,7 @@ impl CloudTv {
                 self.player_title = title.to_string();
                 self.page = Page::Player;
                 self.begin_playback("本地文件", "本地", cx);
+                window.focus(&self.focus_handle, cx);
                 self.spawn_player_ticker(cx);
             }
             Err(error) => {
@@ -1253,6 +1329,7 @@ impl CloudTv {
                                             Ok(handle) => {
                                                 this.player = Some(handle);
                                                 this.begin_playback("磁力兜底", "免费磁力", cx);
+                                                window.focus(&this.focus_handle, cx);
                                                 this.spawn_player_ticker(cx);
                                             }
                                             Err(error) => {
@@ -1334,7 +1411,7 @@ impl CloudTv {
             .child(nav(Page::Cloud, "网盘", "☁", cx))
             .child(div().mt_5().px_3().text_xs().text_color(rgb(FAINT)).child("我的片库"))
             .child(nav(Page::Favorites, "收藏", "☆", cx))
-            .child(nav(Page::History, "历史", "↺", cx))
+            .child(nav(Page::History, "历史", "◷", cx))
             .child(div().flex_1())
             .child(nav(Page::Settings, "设置", "⚙", cx))
     }
@@ -1533,6 +1610,7 @@ impl CloudTv {
         self.player_error = None;
         self.page = Page::Player;
         self.begin_playback(source_label, provider_name, cx);
+        window.focus(&self.focus_handle, cx);
         self.spawn_player_ticker(cx);
         Ok(())
     }
@@ -1807,7 +1885,7 @@ impl CloudTv {
                             .flex()
                             .flex_col()
                             .gap_1()
-                            .child(div().text_sm().text_color(rgb(TEXT)).child(file.name.clone()))
+                            .child(div().text_sm().text_color(rgb(TEXT)).child(ellipsize(&file.name, 78)))
                             .child(div().text_xs().text_color(rgb(MUTED)).child(format!(
                                 "{folder} · {} · 来自当前分享",
                                 file.size_text()
@@ -1916,7 +1994,12 @@ impl CloudTv {
                             .items_center()
                             .justify_between()
                             .gap_3()
-                            .child(div().text_sm().text_color(rgb(TEXT)).child(candidate.file_name.clone()))
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(rgb(TEXT))
+                                    .child(ellipsize(&candidate.file_name, 68)),
+                            )
                             .child(
                                 div()
                                     .flex()
@@ -2184,7 +2267,7 @@ impl CloudTv {
                                 .flex()
                                 .flex_col()
                                 .gap_1()
-                                .child(div().text_sm().text_color(rgb(TEXT)).child(file.name.clone()))
+                                .child(div().text_sm().text_color(rgb(TEXT)).child(ellipsize(&file.name, 78)))
                                 .child(div().text_xs().text_color(rgb(MUTED)).child(file.size_text())),
                         ),
                 );
@@ -2455,6 +2538,8 @@ impl CloudTv {
             "播放结束".to_string()
         } else if status.paused {
             "已暂停".to_string()
+        } else if status.duration <= 0.0 {
+            "正在缓冲…".to_string()
         } else {
             "正在播放".to_string()
         };
@@ -2610,11 +2695,16 @@ impl CloudTv {
         }
         if let Some(magnet) = &self.magnet {
             let torrent = magnet.status();
-            root = root.child(div().text_xs().text_color(rgb(MUTED)).child(format!(
-                "磁力兜底 · {:.1}% · {}",
-                torrent.progress_percent(),
+            let torrent_line = if status.duration <= 0.0 && !status.ended {
+                format!(
+                    "磁力兜底 · 后台下载 {:.1}% · 正在等待播放器缓冲…",
+                    torrent.progress_percent()
+                )
+            } else {
                 torrent.stage
-            )));
+            };
+            root = root
+                .child(div().text_xs().text_color(rgb(MUTED)).child(torrent_line));
         }
         if let Some(position) = self.player_resumed_from {
             root = root.child(
@@ -2775,6 +2865,16 @@ fn fetch_and_cache_poster(root: &Path, url: &str) -> anyhow::Result<(String, Pat
     Ok((url.to_string(), path))
 }
 
+fn ellipsize(text: &str, max_chars: usize) -> String {
+    if text.chars().count() <= max_chars {
+        text.to_string()
+    } else {
+        let mut result: String = text.chars().take(max_chars.saturating_sub(1)).collect();
+        result.push('…');
+        result
+    }
+}
+
 fn format_clock(seconds: f64) -> String {
     if !seconds.is_finite() || seconds <= 0.0 {
         return "0:00".to_string();
@@ -2897,7 +2997,18 @@ impl Render for CloudTv {
                 .child(content)
                 .into_any_element()
         };
-        root.child(main.child(area))
+        root.track_focus(&self.focus_handle)
+            .key_context(if self.page == Page::Player {
+                "Player"
+            } else {
+                "CloudTV"
+            })
+            .on_action(cx.listener(Self::on_toggle_fullscreen))
+            .on_action(cx.listener(Self::on_escape_player))
+            .on_action(cx.listener(Self::on_toggle_play))
+            .on_action(cx.listener(Self::on_seek_back))
+            .on_action(cx.listener(Self::on_seek_forward))
+            .child(main.child(area))
     }
 }
 
@@ -2910,6 +3021,13 @@ fn main() {
     };
     application().run(move |cx: &mut App| {
         text_input::bind_keys(cx);
+        cx.bind_keys([
+            KeyBinding::new("f11", ToggleFullscreen, None),
+            KeyBinding::new("escape", EscapePlayer, Some("Player")),
+            KeyBinding::new("space", TogglePlay, Some("Player")),
+            KeyBinding::new("left", SeekBack, Some("Player")),
+            KeyBinding::new("right", SeekForward, Some("Player")),
+        ]);
         let bounds = Bounds::centered(None, size(px(1080.0), px(700.0)), cx);
         let opened = cx.open_window(
             WindowOptions {
