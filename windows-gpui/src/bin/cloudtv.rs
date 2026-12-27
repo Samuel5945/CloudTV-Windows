@@ -97,6 +97,7 @@ struct CloudTv {
     sources_loading: bool,
     sources_error: Option<String>,
     sources_generation: u64,
+    detail_loading: bool,
     detail_season: i32,
     detail_episode: i32,
     player: Option<PlayerHandle>,
@@ -130,6 +131,7 @@ struct CloudTv {
     last_saved_position: f64,
     player_resumed_from: Option<f64>,
     poster_paths: HashMap<String, PathBuf>,
+    is_fullscreen: bool,
     subtitle_results: Vec<OnlineSubtitle>,
     subtitle_loading: bool,
     subtitle_error: Option<String>,
@@ -161,6 +163,7 @@ impl CloudTv {
             sources_loading: false,
             sources_error: None,
             sources_generation: 0,
+            detail_loading: false,
             detail_season: 0,
             detail_episode: 0,
             player: None,
@@ -194,6 +197,7 @@ impl CloudTv {
             last_saved_position: 0.0,
             player_resumed_from: None,
             poster_paths: HashMap::new(),
+            is_fullscreen: false,
             subtitle_results: Vec::new(),
             subtitle_loading: false,
             subtitle_error: None,
@@ -535,16 +539,60 @@ impl CloudTv {
                 self.share_play_pending = false;
                 self.share_generation = self.share_generation.wrapping_add(1);
                 self.share_files_generation = self.share_files_generation.wrapping_add(1);
-                self.selected = Some(item);
+                self.selected = Some(item.clone());
                 self.page = Page::Detail;
                 self.notice = None;
-                self.load_sources(cx);
+                self.load_detail_and_sources(item, cx);
             }
             None => {
                 self.notice = Some("没有找到这个条目（片源/详情加载将在下一步接入）".to_string());
             }
         }
         cx.notify();
+    }
+
+    fn load_detail_and_sources(&mut self, item: MediaItem, cx: &mut Context<Self>) {
+        self.detail_loading = true;
+        self.sources.clear();
+        self.sources_error = None;
+        self.sources_loading = false;
+        self.sources_generation = self.sources_generation.wrapping_add(1);
+        let base_id = item.id.clone();
+        cx.notify();
+        let task = cx.background_spawn(async move {
+            let client = tmdb::http_client()?;
+            tmdb::fetch_details(&client, &item)
+        });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                let same = this
+                    .selected
+                    .as_ref()
+                    .is_some_and(|selected| selected.id.eq_ignore_ascii_case(&base_id));
+                if !same {
+                    return;
+                }
+                this.detail_loading = false;
+                match result {
+                    Ok(details) => {
+                        this.share_keyword = if !details.title.trim().is_empty() {
+                            details.title.clone()
+                        } else {
+                            details.original_title.clone()
+                        };
+                        this.selected = Some(details);
+                        this.load_sources(cx);
+                    }
+                    Err(error) => {
+                        this.notice = Some(format!("影片详情补全失败，直接查询原片源：{error:#}"));
+                        this.load_sources(cx);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn load_sources(&mut self, cx: &mut Context<Self>) {
@@ -1428,6 +1476,14 @@ impl CloudTv {
                     .text_color(rgb(MUTED))
                     .child("播放优先顺序：夸克网盘自有文件 / 云分享（转存到 TVCloud 后）→ 直链；磁力只作兜底。"),
             )
+            .child(if self.detail_loading {
+                div()
+                    .text_xs()
+                    .text_color(rgb(ACCENT))
+                    .child("正在补全影片详情（IMDb / 原始标题）并查询片源…")
+            } else {
+                div()
+            })
             .child(self.render_cloud_shares(cx))
             .child(self.render_sources(cx))
             .child(
@@ -1831,8 +1887,14 @@ impl CloudTv {
                     .child(format!("片源搜索失败：{error}")),
             );
         }
-        if !self.sources_loading && self.sources_error.is_none() && self.sources.is_empty() {
-            column = column.child(div().text_sm().text_color(rgb(MUTED)).child("没有找到可用的磁力候选。"));
+        if !self.detail_loading
+            && !self.sources_loading
+            && self.sources_error.is_none()
+            && self.sources.is_empty()
+        {
+            column = column.child(div().text_sm().text_color(rgb(MUTED)).child(
+                "没有找到可用的磁力候选（可能尚未上映 / 暂无做种）；可以换一部已上映的影片，或试试云分享。",
+            ));
         }
 
         let mut rows = div().flex().flex_col().gap_2();
@@ -2421,7 +2483,13 @@ impl CloudTv {
                             .text_color(rgb(MUTED))
                             .cursor_pointer()
                             .hover(|style| style.bg(rgb(PANEL_HOVER)))
-                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.stop_player(cx)))
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                                if this.is_fullscreen {
+                                    window.toggle_fullscreen();
+                                    this.is_fullscreen = false;
+                                }
+                                this.stop_player(cx);
+                            }))
                             .child("退出播放"),
                     ),
             )
@@ -2516,10 +2584,12 @@ impl CloudTv {
                             .text_color(rgb(TEXT))
                             .cursor_pointer()
                             .hover(|style| style.bg(rgb(PANEL_HOVER)))
-                            .on_click(cx.listener(|_, _: &ClickEvent, window, _| {
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                                 window.toggle_fullscreen();
+                                this.is_fullscreen = !this.is_fullscreen;
+                                cx.notify();
                             }))
-                            .child("全屏"),
+                            .child(if self.is_fullscreen { "退出全屏" } else { "全屏" }),
                     )
                     .child(div().text_sm().text_color(rgb(TEXT)).child(time_text))
                     .child(div().text_xs().text_color(rgb(MUTED)).child(pause_status)),
@@ -2775,38 +2845,59 @@ impl Render for CloudTv {
             Page::Player => self.render_player(cx),
         };
 
-        div()
-            .flex()
-            .size_full()
-            .bg(rgb(BG))
-            .text_color(rgb(TEXT))
-            .child(self.render_sidebar(cx))
-            .child(
+        let cinematic = self.is_fullscreen && self.page == Page::Player;
+        let mut root = div().flex().size_full().bg(rgb(BG)).text_color(rgb(TEXT));
+        if !cinematic {
+            root = root.child(self.render_sidebar(cx));
+        }
+        let mut main = div().flex_1().h_full().min_w(px(0.)).flex().flex_col();
+        if !cinematic {
+            main = main.child(
                 div()
-                    .flex_1()
-                    .h_full()
-                    .min_w(px(0.))
+                    .h(px(38.))
                     .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .h(px(38.))
-                            .flex()
-                            .items_center()
-                            .px_6()
-                            .text_xs()
-                            .text_color(rgb(FAINT))
-                            .child("CLOUDTV NEXT  /  WINDOWS  /  GPUI"),
-                    )
-                    .child({
-                        let area = div().flex_1().min_w(px(0.)).min_h(px(0.)).px_8().pb_8();
-                        if self.page == Page::Player {
-                            area.flex().flex_col().child(content).into_any_element()
-                        } else {
-                            area.id("content-scroll").overflow_y_scroll().child(content).into_any_element()
-                        }
-                    }),
-            )
+                    .items_center()
+                    .px_6()
+                    .text_xs()
+                    .text_color(rgb(FAINT))
+                    .child("CLOUDTV NEXT  /  WINDOWS  /  GPUI"),
+            );
+        }
+        let area: AnyElement = if cinematic {
+            div()
+                .flex_1()
+                .min_w(px(0.))
+                .min_h(px(0.))
+                .px_4()
+                .py_4()
+                .flex()
+                .flex_col()
+                .child(content)
+                .into_any_element()
+        } else if self.page == Page::Player {
+            div()
+                .flex_1()
+                .min_w(px(0.))
+                .min_h(px(0.))
+                .px_8()
+                .pb_8()
+                .flex()
+                .flex_col()
+                .child(content)
+                .into_any_element()
+        } else {
+            div()
+                .flex_1()
+                .min_w(px(0.))
+                .min_h(px(0.))
+                .px_8()
+                .pb_8()
+                .id("content-scroll")
+                .overflow_y_scroll()
+                .child(content)
+                .into_any_element()
+        };
+        root.child(main.child(area))
     }
 }
 

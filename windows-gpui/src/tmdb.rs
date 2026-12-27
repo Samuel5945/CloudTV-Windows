@@ -136,6 +136,113 @@ fn parse_meta(meta: &Value, fallback_kind: &str) -> Option<MediaItem> {
     })
 }
 
+/// Complete a TMDB catalog item with its detail metadata. The `tmdb.top` feed
+/// omits `imdb_id` for many entries (e.g. `tmdb:1170608` / 沙丘3), which made
+/// the Torrentio source search silently skip them. The per-item meta endpoint
+/// returns the IMDb id; Cinemeta is then used to recover the English title
+/// for Knaben's title matching.
+pub fn fetch_details(
+    client: &reqwest::blocking::Client,
+    item: &MediaItem,
+) -> Result<MediaItem> {
+    let kind = if item.is_series() { "series" } else { "movie" };
+    let id = if !item.id.trim().is_empty() {
+        item.id.trim()
+    } else if !item.imdb_id.trim().is_empty() {
+        item.imdb_id.trim()
+    } else {
+        return Err(anyhow!("影片缺少 TMDB / IMDb id，无法补全详情。"));
+    };
+    let url = format!(
+        "{TMDB_BASE}/meta/{kind}/{}.json",
+        urlencoding::encode(id)
+    );
+    let value: Value = client
+        .get(&url)
+        .send()
+        .with_context(|| format!("请求 TMDB 详情 {url}"))?
+        .error_for_status()
+        .with_context(|| format!("TMDB 详情 HTTP 错误 {url}"))?
+        .json()
+        .context("TMDB 详情返回无效 JSON")?;
+    let meta = value
+        .get("meta")
+        .ok_or_else(|| anyhow!("TMDB 详情缺少 meta 字段"))?;
+    let mut enriched = parse_meta(meta, kind).ok_or_else(|| anyhow!("TMDB 详情解析失败"))?;
+    if enriched.imdb_id.trim().is_empty() {
+        enriched.imdb_id = item.imdb_id.clone();
+    }
+    if enriched.tmdb_id == 0 {
+        enriched.tmdb_id = item.tmdb_id;
+    }
+    if enriched.kind.trim().is_empty() {
+        enriched.kind = item.kind.clone();
+    }
+    if enriched.title.trim().is_empty() {
+        enriched.title = item.title.clone();
+    }
+    if enriched.year == 0 {
+        enriched.year = item.year;
+    }
+    if enriched.rating == 0.0 {
+        enriched.rating = item.rating;
+    }
+    if enriched.runtime.trim().is_empty() {
+        enriched.runtime = item.runtime.clone();
+    }
+    if enriched.genres.is_empty() {
+        enriched.genres = item.genres.clone();
+    }
+    if enriched.overview.trim().is_empty() {
+        enriched.overview = item.overview.clone();
+    }
+    if enriched.poster_url.trim().is_empty() {
+        enriched.poster_url = item.poster_url.clone();
+    }
+    if enriched.backdrop_url.trim().is_empty() {
+        enriched.backdrop_url = item.backdrop_url.clone();
+    }
+    if enriched.original_title.trim().is_empty() || enriched.original_title == enriched.title {
+        if !item.original_title.trim().is_empty() && item.original_title != item.title {
+            enriched.original_title = item.original_title.clone();
+        }
+    }
+    if enriched.imdb_id.trim().is_empty() && id.to_ascii_lowercase().starts_with("tt") {
+        enriched.imdb_id = id.to_string();
+    }
+    if !enriched.imdb_id.trim().is_empty() {
+        enriched.id = enriched.imdb_id.trim().to_string();
+    }
+    if enriched.original_title.trim().is_empty() || enriched.original_title == enriched.title {
+        if enriched.imdb_id.to_ascii_lowercase().starts_with("tt") {
+            if let Some(original) = fetch_cinemeta_name(client, kind, enriched.imdb_id.trim()) {
+                enriched.original_title = original;
+            }
+        }
+    }
+    enriched.is_online = true;
+    Ok(enriched)
+}
+
+fn fetch_cinemeta_name(
+    client: &reqwest::blocking::Client,
+    kind: &str,
+    imdb_id: &str,
+) -> Option<String> {
+    let url = format!(
+        "https://v3-cinemeta.strem.io/meta/{kind}/{}.json",
+        urlencoding::encode(imdb_id)
+    );
+    let value: Value = client.get(&url).send().ok()?.error_for_status().ok()?.json().ok()?;
+    value
+        .get("meta")?
+        .get("name")?
+        .as_str()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_string)
+}
+
 fn text(meta: &Value, key: &str) -> Option<String> {
     match meta.get(key)? {
         Value::String(value) => Some(value.clone()),
