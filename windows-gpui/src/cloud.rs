@@ -994,7 +994,11 @@ fn resolve_baidu_redirect(cookie: &str, initial: &str) -> Result<String> {
     Err(anyhow!("百度网盘下载地址重定向次数过多"))
 }
 
-const BAIDU_SHARE_UA: &str = "netdisk;P2SP;3.0.0.8;netdisk;11.12.3;ANG-AN00;android-android;10.0;JSbridge4.4.0;jointBridge;1.1.0;";
+// Baidu now redirects the old Android/netdisk UA from /s/<id> to /wap/init,
+// which has no bdstoken and breaks share/list + verify. Use the desktop
+// browser UA for the share page, verification and listing (same fix as the
+// latest CloudTv.Desktop BaiduAccountService/BaiduShareService update).
+const BAIDU_SHARE_UA: &str = BAIDU_BROWSER_UA;
 
 struct BaiduShareContext {
     cookie: String,
@@ -1114,7 +1118,11 @@ fn baidu_share_context(cookie: &str, share: &CloudShare) -> Result<BaiduShareCon
         BAIDU_SHARE_UA,
         "https://pan.baidu.com/disk/home",
     )?;
-    if html.contains("error-404") || html.contains("platform-non-found") {
+    if html.contains("error-404")
+        || html.contains("platform-non-found")
+        || html.contains("百度网盘-链接不存在")
+        || html.contains("分享的文件已经被取消")
+    {
         return Err(anyhow!("这个百度网盘分享链接已失效或不存在。"));
     }
     let bdstoken = capture_group(&html, r#""bdstoken"\s*:\s*"([^"]+)""#);
