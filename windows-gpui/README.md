@@ -197,5 +197,5 @@ cargo run --manifest-path .\windows-gpui\Cargo.toml --bin cloudtv-next
 ### 发现页磁力源补全、全屏与播放快捷键
 
 - TMDB `tmdb.top` 返回的热门条目通常没有 `imdb_id`，导致 Torrentio 直接跳过、Knaben 用中文名也匹配不到。现在打开详情先请求 `tmdb.elfhosted.com/zh/meta/{movie|series}/{id}.json` 补全 `imdb_id`，缺英文原名时再查 Cinemeta `name`，随后才查磁力源。实测发现页「沙丘3」从 0 个源变为 `tt31378509` + Knaben 候选「Dune.Part.Three.2026.1080p.CAM.EN-OnlyFlix」（903 做种）。
-- 全屏：点击「全屏」或按 **F11** 进入无边框全屏，全屏时隐藏侧栏与顶部 `CLOUDTV NEXT / WINDOWS / GPUI` 条；点击「退出全屏」或按 **Esc** 返回窗口。窗口态 **Esc** 退出播放，播放页 **Space** 暂停/继续，**←/→** 跳转 ±10 秒。
+- 全屏：点击「全屏」或按 **F11** 进入无边框全屏，**全屏时只渲染铺满整个窗口的视频画面**（侧栏、标题、播放按钮、磁力状态和字幕面板全部隐藏，不留内边距）；按 **F11** 或 **Esc** 回到普通播放页。窗口态 **Esc** 退出播放，播放页 **Space** 暂停/继续，**←/→** 跳转 ±10 秒。
 - 其他 UI 清理：长磁力文件名/网盘文件名截断，避免「磁力播放」按钮被挤出右侧；等待首帧时状态改为「正在缓冲…」，磁力状态行不再重复「磁力兜底」；侧栏历史图标从字体缺失的 `↺` 换成 `◷`。

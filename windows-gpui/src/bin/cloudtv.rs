@@ -2526,6 +2526,23 @@ impl CloudTv {
             return column.into_any_element();
         };
 
+        if self.is_fullscreen {
+            let fullscreen_video = player.clone();
+            return div()
+                .size_full()
+                .bg(rgb(0x000000))
+                .child(
+                    canvas(
+                        move |bounds, window, _| {
+                            fullscreen_video.place(bounds, window);
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .size_full(),
+                )
+                .into_any_element();
+        }
+
         let status = player.status();
         let video = player.clone();
         let time_text = format!(
@@ -2968,8 +2985,6 @@ impl Render for CloudTv {
                 .flex_1()
                 .min_w(px(0.))
                 .min_h(px(0.))
-                .px_4()
-                .py_4()
                 .flex()
                 .flex_col()
                 .child(content)
