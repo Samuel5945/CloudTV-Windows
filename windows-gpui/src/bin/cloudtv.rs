@@ -1874,8 +1874,9 @@ impl CloudTv {
         };
         let data_root = self.store.root.clone();
         let generation = self.subtitle_generation;
+        let subtitle_display = subtitle.display_text();
         self.subtitle_error = None;
-        self.subtitle_message = Some(format!("正在下载字幕：{}", subtitle.display_text()));
+        self.subtitle_message = Some(format!("正在下载字幕：{subtitle_display}"));
         cx.notify();
         let task = cx.background_spawn(async move { subtitles::download(&subtitle, &data_root) });
         cx.spawn(async move |this, cx| {
@@ -1886,13 +1887,9 @@ impl CloudTv {
                 }
                 match result {
                     Ok(path) => {
-                        let name = path
-                            .file_name()
-                            .map(|name| name.to_string_lossy().to_string())
-                            .unwrap_or_else(|| "字幕".to_string());
                         if let Some(player) = &this.player {
                             player.add_subtitle(&path);
-                            this.subtitle_message = Some(format!("已加载字幕：{name}"));
+                            this.subtitle_message = Some(format!("已加载字幕：{subtitle_display}"));
                             this.subtitle_error = None;
                         } else {
                             this.subtitle_message = None;
@@ -4021,18 +4018,25 @@ impl CloudTv {
         let mut subtitle_rows = div().flex().flex_col().gap_1();
         if !self.subtitle_results.is_empty() {
             subtitle_rows = subtitle_rows.child(div().text_xs().text_color(rgb(FAINT)).child(
-                "按中文优先 · 分辨率/版本/资源名匹配度排序",
+                format!(
+                    "共 {} 条 · 按中文优先 · 分辨率/版本/资源名匹配度排序 · 列表内可滚动",
+                    self.subtitle_results.len()
+                ),
             ));
         }
-        for (index, subtitle) in self.subtitle_results.iter().take(3).enumerate() {
+        let mut subtitle_list = div()
+            .id("subtitle-results-scroll")
+            .flex()
+            .flex_col()
+            .gap_1()
+            .max_h(px(255.))
+            .overflow_y_scroll();
+        for (index, subtitle) in self.subtitle_results.iter().enumerate() {
             let mut label = subtitle.display_text();
             if index == 0 {
                 label = format!("推荐 · {label}");
             }
-            if label.chars().count() > 90 {
-                label = format!("{}…", label.chars().take(90).collect::<String>());
-            }
-            subtitle_rows = subtitle_rows.child(
+            subtitle_list = subtitle_list.child(
                 div()
                     .flex()
                     .items_center()
@@ -4065,12 +4069,7 @@ impl CloudTv {
                     ),
             );
         }
-        if self.subtitle_results.len() > 3 {
-            subtitle_rows = subtitle_rows.child(div().text_xs().text_color(rgb(FAINT)).child(format!(
-                "还有 {} 条在线字幕结果",
-                self.subtitle_results.len() - 3
-            )));
-        }
+        subtitle_rows = subtitle_rows.child(subtitle_list);
         root = root.child(subtitle_panel.child(subtitle_rows));
         root.into_any_element()
     }
