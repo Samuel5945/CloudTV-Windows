@@ -206,3 +206,8 @@ cargo run --manifest-path .\windows-gpui\Cargo.toml --bin cloudtv-next
 - `poster-cache` 最多保留最新 160 个/128 MB，`subtitles` 最多 400 个/64 MB；超出后按文件修改时间从最旧开始删。WebView2 登录 profile 只清 `Cache` / `Code Cache` / `GPUCache` / ShaderCache / Service Worker CacheStorage 等临时目录，**不删 Cookie 与 Local Storage**；旧版 C# 的 `torrents/`、`webview2/` 目录不在清理范围内。
 - 设置页新增「缓存与空间」：显示海报/字幕/登录页/磁力缓存占用和合计，「立即清理缓存」清空 Rust 版所有缓存（设置、收藏、历史、网盘登录会话不删），清理后刷新占用。启动时会显示「启动时已自动清理缓存 X GB」提示。
 - 实测：启动新版本自动清掉了预览数据目录的 `torrent-cache`（5.14 GB、53 个文件）以及 WebView2 临时缓存；设置页点「立即清理缓存」后总量从 4.6 MB 降到 2.2 MB（47 个文件），海报缓存清空，登录 profile 基础数据保留；单元测试 `cache::tests::cleanup_removes_caches_but_preserves_user_data_and_legacy_folders` 通过。
+
+### 百度网盘分享 UA 兼容修复（2026-12-27）
+
+- 百度分享页开始把旧的 Android/netdisk UA 从 `/s/<id>` 重定向到没有 `bdstoken` 的 `/wap/init`。Rust 版此前仍把旧 UA 用于 `baidu_share_context`（分享页、提取码 verify），有与旧版相同的问题；现已改为桌面 Chrome UA（分享页 / verify / list 一致），并补充「百度网盘-链接不存在」「分享的文件已经被取消」失效页判断。ignored 探针在改后再次通过：搜索「流浪地球」6 个分享，首个分享解析出 1 个 5.78 GB 视频。
+- 旧版新增的「从历史记录按 fs_id 直接续播百度网盘文件」属于历史续播功能，Rust 版历史记录目前没有持久化分享 URL/提取码/文件标识，因此不走这条恢复路径；这是功能差异，不是本次 UA 播放故障。
