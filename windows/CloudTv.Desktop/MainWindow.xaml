@@ -21,7 +21,6 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                     <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
                 <!-- Brand -->
@@ -31,19 +30,6 @@
                         Width="172"
                         HorizontalAlignment="Left"
                         Stretch="Uniform" />
-                    <StackPanel Orientation="Horizontal" Spacing="6" Margin="4,0,0,0">
-                        <Border Background="{StaticResource AccentSoftBrush}" CornerRadius="4" Padding="6,2">
-                            <TextBlock
-                                Text="WINDOWS 0.7"
-                                FontSize="9.5"
-                                CharacterSpacing="80"
-                                Foreground="{StaticResource AccentBrush}"
-                                FontWeight="SemiBold" />
-                        </Border>
-                        <Border Background="#FF152238" CornerRadius="4" Padding="6,2">
-                            <TextBlock Text="0.7.0" FontSize="9.5" Foreground="{StaticResource TextTertiaryBrush}" />
-                        </Border>
-                    </StackPanel>
                 </StackPanel>
 
                 <!-- Primary navigation -->
@@ -135,7 +121,7 @@
                     </Button>
                 </StackPanel>
 
-                <!-- Bottom: settings + prototype note -->
+                <!-- Bottom: settings -->
                 <Button
                     Grid.Row="3"
                     x:Name="NavSettings"
@@ -155,32 +141,6 @@
                     </Grid>
                 </Button>
 
-                <Border
-                    Grid.Row="4"
-                    Margin="0,10,0,0"
-                    Background="#FF101C2E"
-                    BorderBrush="{StaticResource SidebarBorderBrush}"
-                    BorderThickness="1"
-                    CornerRadius="14"
-                    Padding="13,12">
-                    <StackPanel Spacing="5">
-                        <StackPanel Orientation="Horizontal" Spacing="7">
-                            <FontIcon
-                                FontFamily="Segoe MDL2 Assets"
-                                Glyph="&#xE946;"
-                                FontSize="12"
-                                Foreground="{StaticResource AccentBrush}"
-                                VerticalAlignment="Center" />
-                            <TextBlock Text="Windows 可用版" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" />
-                        </StackPanel>
-                        <TextBlock
-                        Text="真实片单搜索 · 免费磁力选源 · mpv 边下边播。夸克 / 百度网盘转存与播放已接入。"
-                            FontSize="11.5"
-                            Foreground="{StaticResource TextTertiaryBrush}"
-                            TextWrapping="Wrap"
-                            LineHeight="18" />
-                    </StackPanel>
-                </Border>
             </Grid>
         </Border>
 

@@ -17,6 +17,8 @@ public sealed partial class MainWindow : Window
     private readonly Dictionary<string, NavVisual> _navVisuals = new();
     private readonly SolidColorBrush _transparent = new(Color.FromArgb(0, 0, 0, 0));
     private string _activeNav = "home";
+    private bool _closeStarted;
+    private bool _closeAllowed;
 
     public MainWindow()
     {
@@ -30,6 +32,7 @@ public sealed partial class MainWindow : Window
         var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
         var windowId = Microsoft.UI.Win32Interop.GetWindowIdFromWindow(hwnd);
         var appWindow = AppWindow.GetFromWindowId(windowId);
+        appWindow.Closing += OnClosing;
         try
         {
             appWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico"));
@@ -53,6 +56,35 @@ public sealed partial class MainWindow : Window
         _navVisuals["settings"] = new(NavSettings, NavSettingsIcon, NavSettingsLabel, NavSettingsDot);
         UpdateNavVisuals();
         App.Log("MainWindow ctor: done");
+    }
+
+    private async void OnClosing(AppWindow sender, AppWindowClosingEventArgs args)
+    {
+        if (_closeAllowed)
+        {
+            return;
+        }
+
+        args.Cancel = true;
+        if (_closeStarted)
+        {
+            return;
+        }
+
+        _closeStarted = true;
+        try
+        {
+            await App.ShutdownAsync();
+        }
+        catch (Exception ex)
+        {
+            App.Log("Window close cleanup failed: " + ex.Message);
+        }
+        finally
+        {
+            _closeAllowed = true;
+            Close();
+        }
     }
 
     public Frame RootFrameControl => RootFrame;
@@ -174,6 +206,20 @@ public sealed partial class MainWindow : Window
             Navigate(fallback);
         }
 
+    }
+
+    /// <summary>
+    /// After "换一个片源" navigates from the player to the detail page, drop
+    /// the old PlayerPage entry. Otherwise Back from the new detail page would
+    /// land on the old player again and silently restart the previous source.
+    /// </summary>
+    public void RemovePreviousPlayerFromBackStack()
+    {
+        var stack = RootFrame.BackStack;
+        while (stack.Count > 0 && stack[^1].SourcePageType == typeof(PlayerPage))
+        {
+            stack.RemoveAt(stack.Count - 1);
+        }
     }
 
     private void Nav_Click(object sender, RoutedEventArgs e)

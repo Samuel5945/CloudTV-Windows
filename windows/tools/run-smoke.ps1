@@ -17,22 +17,41 @@ Get-ChildItem $outputPath -File -ErrorAction SilentlyContinue |
     Where-Object { $_.Extension -in '.png', '.json', '.txt' } |
     Remove-Item -Force
 
-$log = Join-Path (Split-Path -Parent $exe) 'startup.log'
-Remove-Item $log -ErrorAction SilentlyContinue
-
-$commandLine = '"' + $exe + '" --smoke "' + $outputPath + '"'
-$launch = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $commandLine }
-if ($launch.ReturnValue -ne 0 -or -not $launch.ProcessId) {
-    throw "无法启动 CloudTv.exe（Win32_Process.Create 返回 $($launch.ReturnValue)）。"
+$exeDir = Split-Path -Parent $exe
+$smokeLogDirs = @(
+    (Join-Path $env:LOCALAPPDATA 'CloudTV\smoke\logs'),
+    (Join-Path $exeDir 'smoke-profile\logs')
+) | Where-Object { $_ } | Select-Object -Unique
+foreach ($dir in $smokeLogDirs) {
+    Get-ChildItem -LiteralPath $dir -Filter 'cloudtv-*.log' -File -ErrorAction SilentlyContinue |
+        Remove-Item -Force -ErrorAction SilentlyContinue
 }
-$processId = [int]$launch.ProcessId
+
+function Test-SmokeLogCaptured {
+    foreach ($dir in $smokeLogDirs) {
+        $files = Get-ChildItem -LiteralPath $dir -Filter 'cloudtv-*.log' -File -ErrorAction SilentlyContinue
+        if ($files -and ($files | Select-String -SimpleMatch 'Captured 16-player.png' -Quiet)) {
+            return $true
+        }
+    }
+    return $false
+}
+
+$psi = [System.Diagnostics.ProcessStartInfo]::new()
+$psi.FileName = $exe
+$psi.WorkingDirectory = Split-Path -Parent $exe
+$psi.UseShellExecute = $false
+$psi.ArgumentList.Add('--smoke')
+$psi.ArgumentList.Add($outputPath)
+$process = [System.Diagnostics.Process]::Start($psi)
+$processId = $process.Id
 $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
 $liveCaptured = $false
 
 while ((Get-Process -Id $processId -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) {
     Start-Sleep -Milliseconds 200
-    if (-not $liveCaptured -and (Test-Path $log)) {
-        if (Select-String -Path $log -SimpleMatch 'Captured 16-player.png' -Quiet) {
+    if (-not $liveCaptured) {
+        if (Test-SmokeLogCaptured) {
             # The in-app renderer cannot see the video surface. Grab the real
             # window pixels during the short hold that follows that capture.
             Start-Sleep -Milliseconds 500

@@ -16,8 +16,6 @@ public sealed record BaiduPlaybackSource(string Url, string FileName, long Size,
 /// </summary>
 public static class BaiduAccountService
 {
-    private const string PageUa =
-        "netdisk;P2SP;3.0.0.8;netdisk;11.12.3;ANG-AN00;android-android;10.0;JSbridge4.4.0;jointBridge;1.1.0;";
     private const string BrowserUa =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
     private const string CloudTvFolder = "/CloudTV";
@@ -48,7 +46,7 @@ public static class BaiduAccountService
         var cookie = session.Cookie;
         var html = await GetTextAsync(
             "https://pan.baidu.com/s/" + Uri.EscapeDataString(feature),
-            cookie, PageUa, "https://pan.baidu.com/disk/home", token);
+            cookie, BrowserUa, "https://pan.baidu.com/disk/home", token);
         var bdstoken = Regex.Match(html, "\"bdstoken\"\\s*:\\s*\"([^\"]+)\"").Groups[1].Value;
         var shareUk = Regex.Match(html, "\"share_uk\"\\s*:\\s*\"?(\\d+)\"?").Groups[1].Value;
         var shareId = Regex.Match(html, "\"shareid\"\\s*:\\s*\"?(\\d+)\"?").Groups[1].Value;
@@ -63,7 +61,7 @@ public static class BaiduAccountService
                 "https://pan.baidu.com/share/verify?shareid=" + Uri.EscapeDataString(shareId) +
                 "&time=" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() +
                 "&clienttype=1&uk=" + Uri.EscapeDataString(shareUk);
-            var verify = await SendFormAsync(verifyUrl, cookie, PageUa, "https://pan.baidu.com/s/" + feature,
+            var verify = await SendFormAsync(verifyUrl, cookie, BrowserUa, "https://pan.baidu.com/s/" + feature,
                 new Dictionary<string, string>
                 {
                     ["pwd"] = share.Password,
@@ -121,6 +119,61 @@ public static class BaiduAccountService
         var newId = await FindInCloudTvAsync(file.Name, cookie, token) ?? file.Fid;
         var dlink = await GetDlinkAsync(path, newId, cookie, token);
         return new BaiduPlaybackSource(dlink.Url, file.Name, dlink.Size, newId!, reused);
+    }
+
+    /// <summary>
+    /// Resolve a file already in /CloudTV by its fs_id (history rows written
+    /// before the share metadata was persisted).
+    /// </summary>
+    public static async Task<BaiduPlaybackSource> ResolveSavedFileAsync(
+        string fileId,
+        CancellationToken token = default)
+    {
+        if (string.IsNullOrWhiteSpace(fileId))
+        {
+            throw new ArgumentException("缺少百度网盘文件 fs_id。", nameof(fileId));
+        }
+
+        var session = CloudCredentialStore.Get("baidu")
+                      ?? throw new InvalidOperationException("请先到「设置 → 网盘连接」扫码登录百度网盘。");
+        var cookie = session.Cookie;
+        var list = await GetTextAsync(
+            "https://pan.baidu.com/rest/2.0/xpan/file?method=list&web=web&start=0&limit=100&dir=" +
+            Uri.EscapeDataString(CloudTvFolder), cookie, BrowserUa, "https://pan.baidu.com/disk/main", token);
+        using var document = JsonDocument.Parse(list);
+        if (ReadInt(document.RootElement, "errno") == 0 &&
+            document.RootElement.TryGetProperty("list", out var entries) &&
+            entries.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var entry in entries.EnumerateArray())
+            {
+                var id = entry.TryGetProperty("fs_id", out var fsIdElement) ? fsIdElement.ToString() : string.Empty;
+                if (!string.Equals(id, fileId, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var name = entry.TryGetProperty("server_filename", out var nameElement)
+                    ? nameElement.GetString() ?? string.Empty
+                    : string.Empty;
+                var path = entry.TryGetProperty("path", out var pathElement) ? pathElement.GetString() : null;
+                if (string.IsNullOrWhiteSpace(path))
+                {
+                    path = CloudTvFolder + "/" + name;
+                }
+
+                var size = ReadLong(entry, "size");
+                var dlink = await GetDlinkAsync(path!, fileId, cookie, token);
+                return new BaiduPlaybackSource(
+                    dlink.Url,
+                    string.IsNullOrWhiteSpace(name) ? fileId : name,
+                    dlink.Size > 0 ? dlink.Size : size,
+                    fileId,
+                    true);
+            }
+        }
+
+        throw new InvalidOperationException("百度网盘 CloudTV 中找不到这条历史记录对应的文件，请重新选择片源。");
     }
 
     private static async Task<string?> FindInCloudTvAsync(string name, string cookie, CancellationToken token)

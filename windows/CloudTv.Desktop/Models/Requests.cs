@@ -16,4 +16,7 @@ public sealed record PlaybackStartRequest(
     string? DirectFileName = null,
     string? DirectHeaderFields = null,
     bool DirectInsecureTls = false,
-    long DirectLength = 0);
+    long DirectLength = 0)
+{
+    public CloudPlaybackReference? Cloud { get; init; }
+}

@@ -2,6 +2,7 @@ using CloudTv.Desktop.Services;
 using CloudTv.Desktop.Models;
 using CloudTv.Desktop.Pages;
 using Microsoft.UI.Xaml;
+using System.Runtime.InteropServices;
 
 namespace CloudTv.Desktop;
 
@@ -11,10 +12,13 @@ public partial class App : Application
     public static Catalog Catalog { get; private set; } = null!;
     public static LocalStore Store { get; private set; } = null!;
     public static OnlineCatalog Online { get; private set; } = null!;
+    public static PlaybackManager Playback { get; private set; } = null!;
     public static string StorageRoot { get; private set; } = null!;
     public static bool IsSmoke { get; private set; }
     public static string? SmokeOutput { get; private set; }
     private static CloudLoginWindow? _standaloneLoginWindow;
+    private static SingleInstanceGuard? _instanceGuard;
+    private static Task? _shutdownTask;
 
     public App()
     {
@@ -59,6 +63,15 @@ public partial class App : Application
             ? Path.Combine(localAppData, "CloudTV", "smoke")
             : Path.Combine(localAppData, "CloudTV");
         var fallbackProfile = Path.Combine(AppContext.BaseDirectory, IsSmoke ? "smoke-profile" : "profile");
+
+        _instanceGuard = SingleInstanceGuard.TryAcquire(IsSmoke ? "smoke" : "main");
+        if (_instanceGuard is null)
+        {
+            MessageBoxW(IntPtr.Zero, "CloudTV 已经在运行。请切换到已打开的窗口。", "CloudTV", 0x00000040 | 0x00010000);
+            Environment.Exit(0);
+            return;
+        }
+
         if (IsSmoke)
         {
             ResetSmokeProfile(profileDirectory);
@@ -83,8 +96,10 @@ public partial class App : Application
         }
 
         StorageRoot = storageRoot;
+        DiagnosticsLog.SetDirectory(Path.Combine(storageRoot, "logs"));
         Store = new LocalStore(storageRoot);
         Online = new OnlineCatalog(Catalog, Path.Combine(storageRoot, "online-cache.json"));
+        Playback = new PlaybackManager();
         Log("Catalog and store loaded");
 
         if (commandLine.Contains("--quark-verify"))
@@ -203,10 +218,6 @@ public partial class App : Application
         }
 
         Shell = new MainWindow();
-        Shell.Closed += (_, _) =>
-        {
-            try { TorrentStreamService.Shared.DisposeAsync().AsTask().Wait(1500); } catch { }
-        };
         Log("MainWindow constructed");
         Shell.Activate();
         Log("Window activated");
@@ -219,6 +230,75 @@ public partial class App : Application
         }
     }
 
+    /// <summary>
+    /// Stops the active playback and long-lived services without blocking the UI
+    /// thread. MainWindow's AppWindow.Closing handler awaits this before it
+    /// lets the window close.
+    /// </summary>
+    public static Task ShutdownAsync()
+    {
+        if (_shutdownTask is not null)
+        {
+            return _shutdownTask;
+        }
+
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _shutdownTask = completion.Task;
+        _ = CompleteShutdownAsync(completion);
+        return _shutdownTask;
+    }
+
+    private static async Task CompleteShutdownAsync(TaskCompletionSource completion)
+    {
+        try
+        {
+            if (Shell?.RootFrameControl.Content is PlayerPage player)
+            {
+                try
+                {
+                    await player.ShutdownAsync().WaitAsync(TimeSpan.FromSeconds(8));
+                }
+                catch (Exception ex)
+                {
+                    Log("Shutdown player cleanup failed: " + ex.Message);
+                }
+            }
+
+            try
+            {
+                await Playback.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(4));
+            }
+            catch (Exception ex)
+            {
+                Log("Shutdown playback manager cleanup failed: " + ex.Message);
+            }
+
+            try
+            {
+                await TorrentStreamService.Shared.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(4));
+            }
+            catch (Exception ex)
+            {
+                Log("Shutdown torrent cleanup failed: " + ex.Message);
+            }
+
+            try
+            {
+                await Store.FlushAsync().WaitAsync(TimeSpan.FromSeconds(2));
+            }
+            catch (Exception ex)
+            {
+                Log("Shutdown state flush failed: " + ex.Message);
+            }
+
+            await DiagnosticsLog.FlushAsync(TimeSpan.FromSeconds(1));
+        }
+        finally
+        {
+            completion.TrySetResult();
+        }
+    }
+
     private static void ResetSmokeProfile(string directory)
     {
         try
@@ -228,13 +308,22 @@ public partial class App : Application
                 return;
             }
 
-            foreach (var file in new[] { "state.json", "state.json.tmp", "online-cache.json", "online-cache.json.tmp" })
+            foreach (var file in new[]
+                     {
+                         "state.json", "state.json.tmp", "state.json.bak",
+                         "online-cache.json", "online-cache.json.tmp",
+                     })
             {
                 var path = Path.Combine(directory, file);
                 if (File.Exists(path))
                 {
                     File.Delete(path);
                 }
+            }
+
+            foreach (var stale in Directory.EnumerateFiles(directory, "state.json.corrupt-*"))
+            {
+                File.Delete(stale);
             }
 
             foreach (var folder in new[] { "torrents", ".engine" })
@@ -631,6 +720,7 @@ public partial class App : Application
         try
         {
             await SmokeRunner.RunAsync(Shell, SmokeOutput!);
+            await ShutdownAsync();
             Environment.Exit(0);
         }
         catch (Exception ex)
@@ -646,21 +736,16 @@ public partial class App : Application
                 // already logged
             }
 
+            await ShutdownAsync();
             Environment.Exit(1);
         }
     }
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int MessageBoxW(IntPtr hWnd, string text, string caption, uint type);
+
     public static void Log(string message)
     {
-        try
-        {
-            File.AppendAllText(
-                Path.Combine(AppContext.BaseDirectory, "startup.log"),
-                $"[{DateTime.Now:HH:mm:ss.fff}] {message}{Environment.NewLine}");
-        }
-        catch
-        {
-            // Diagnostics must never be the reason the app fails.
-        }
+        DiagnosticsLog.Write(message);
     }
 }

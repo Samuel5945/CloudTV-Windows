@@ -1,4 +1,5 @@
 using CloudTv.Desktop.Models;
+using CloudTv.Desktop.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -87,11 +88,22 @@ public sealed partial class HomePage : Page
 
     private void RefreshPersonalRows()
     {
-        var recent = App.Store.State.History
-            .Select(record => App.Catalog.Find(record.MediaId))
-            .OfType<MediaItem>()
-            .Take(8)
-            .ToList();
+        var recent = new List<HistoryEntry>();
+        foreach (var record in App.Store.State.History)
+        {
+            var media = App.Catalog.Find(record.MediaId);
+            if (media is null)
+            {
+                continue;
+            }
+
+            recent.Add(new HistoryEntry { Media = media, Record = record });
+            if (recent.Count >= 8)
+            {
+                break;
+            }
+        }
+
         ContinueRepeater.ItemsSource = recent;
         ContinueSection.Visibility = recent.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 
@@ -101,6 +113,66 @@ public sealed partial class HomePage : Page
             .ToList();
         FavoritesRepeater.ItemsSource = favorites;
         FavoriteSection.Visibility = favorites.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private async void ContinueEntry_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: HistoryEntry entry })
+        {
+            return;
+        }
+
+        if (CloudPlaybackResolver.CanResume(entry.Record))
+        {
+            var button = sender as Control;
+            if (button is not null)
+            {
+                button.IsEnabled = false;
+            }
+
+            try
+            {
+                var request = await CloudPlaybackResolver.CreateResumeRequestAsync(entry.Media, entry.Record);
+                if (request is not null)
+                {
+                    App.Shell.Navigate("player", request);
+                    return;
+                }
+            }
+            catch (Exception ex)
+            {
+                App.Log($"Cloud history resume failed: {ex}");
+                if (button is not null)
+                {
+                    button.IsEnabled = true;
+                }
+
+                var dialog = new ContentDialog
+                {
+                    XamlRoot = XamlRoot,
+                    Title = "网盘续播失败",
+                    Content = ex.Message + "\n\n可以回详情页重新选一个片源。",
+                    PrimaryButtonText = "去详情页",
+                    CloseButtonText = "取消",
+                    DefaultButton = ContentDialogButton.Close,
+                };
+                if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+                {
+                    App.Shell.Navigate("detail", entry.Media.Id);
+                }
+
+                return;
+            }
+            finally
+            {
+                if (button is not null)
+                {
+                    button.IsEnabled = true;
+                }
+            }
+        }
+
+        App.Shell.Navigate("detail", entry.Media.Id);
     }
 
     private void ShowHero()

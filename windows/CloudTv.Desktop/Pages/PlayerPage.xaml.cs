@@ -17,12 +17,10 @@ public sealed partial class PlayerPage : Page
     private const string PauseGlyph = "\uE769";
 
     private PlaybackStartRequest? _request;
-    private TorrentSession? _torrentSession;
-    private RangeHttpServer? _directRangeServer;
-    private MpvPlaybackSession? _mpv;
-    private CancellationTokenSource? _playCts;
+    private PlaybackSession? _session;
     private DispatcherQueueTimer? _timer;
     private DispatcherQueueTimer? _seekTimer;
+    private int _pollInFlight;
     private int _generation;
     private bool _updatingSlider;
     private bool _draggingSlider;
@@ -34,12 +32,15 @@ public sealed partial class PlayerPage : Page
     private bool _autoSubtitleLoaded;
     private DateTime _lastProgressSavedAt = DateTime.MinValue;
     private bool _isFullScreen;
+    private bool _fullScreenChromeVisible;
+    private DispatcherQueueTimer? _fullScreenChromeTimer;
     private Thickness _normalRootMargin;
-    private string? _currentMediaUrl;
     private string? _subtitleFilePath;
     private CancellationTokenSource? _alignCts;
     private double _subtitleDelay;
     private IReadOnlyList<OnlineSubtitle> _onlineSubtitles = [];
+
+    private MpvPlaybackSession? CurrentMpv => _session?.Player;
 
     public PlayerPage()
     {
@@ -58,18 +59,25 @@ public sealed partial class PlayerPage : Page
 
         _request = request;
         BindRequest(request);
-        await StartPlaybackAsync(request);
+        await RunPlaybackAsync(request);
     }
 
     protected override void OnNavigatedFrom(NavigationEventArgs e)
     {
         base.OnNavigatedFrom(e);
         _generation++;
-        try { _playCts?.Cancel(); } catch { }
-        _playCts = null;
-        _ = StopCurrentAsync();
         try { _alignCts?.Cancel(); } catch { }
         _alignCts = null;
+        _timer?.Stop();
+        _seekTimer?.Stop();
+
+        var session = _session;
+        _session = null;
+        if (session is not null)
+        {
+            _ = App.Playback.EndAsync(session);
+        }
+
         SetFullScreen(false);
     }
 
@@ -89,21 +97,16 @@ public sealed partial class PlayerPage : Page
         FileNameText.Text = source.FileName;
     }
 
-    private async Task StartPlaybackAsync(PlaybackStartRequest request)
+    private async Task RunPlaybackAsync(PlaybackStartRequest request)
     {
-        _playCts?.Cancel();
-        _playCts?.Dispose();
-        _playCts = new CancellationTokenSource();
-        var cts = _playCts;
         var generation = ++_generation;
-
-        await StopCurrentAsync();
+        _timer?.Stop();
+        _seekTimer?.Stop();
         _hasFirstFrame = false;
         _autoSubtitleTried = false;
         _autoSubtitleLoaded = false;
         _lastProgressSavedAt = DateTime.MinValue;
         _subtitleDelay = 0;
-        _currentMediaUrl = null;
         _subtitleFilePath = null;
 
         _updatingSlider = true;
@@ -144,6 +147,19 @@ public sealed partial class PlayerPage : Page
             _settingTrackCombos = false;
         }
 
+        var settings = App.Store.State.Settings;
+        var session = new PlaybackSession(
+            request,
+            App.StorageRoot,
+            WinRT.Interop.WindowNative.GetWindowHandle(App.Shell),
+            WaitForPlaybackSurfaceAsync,
+            new PlaybackOptions(
+                settings.HardwareDecoding,
+                settings.AutoPlay,
+                settings.PlaybackSpeed,
+                settings.PlaybackVolume));
+        _session = session;
+
         var progress = new Progress<TorrentStatus>(status =>
         {
             if (generation == _generation)
@@ -151,70 +167,30 @@ public sealed partial class PlayerPage : Page
                 ApplyTorrentStatus(status);
             }
         });
+        var stages = new Progress<PlaybackStageUpdate>(update =>
+        {
+            if (generation == _generation)
+            {
+                ApplyPlaybackStage(update);
+            }
+        });
 
         try
         {
-            if (!string.IsNullOrWhiteSpace(request.DirectUrl))
+            await App.Playback.BeginAsync(session);
+            if (generation != _generation || !ReferenceEquals(_session, session))
             {
-                await StartDirectPlaybackAsync(request, generation, cts.Token);
+                await App.Playback.EndAsync(session);
                 return;
             }
 
-            var session = await TorrentStreamService.Shared.StartAsync(
-                request.Media,
-                request.Source,
-                request.Season,
-                request.Episode,
-                App.StorageRoot,
-                progress,
-                cts.Token);
-
-            if (generation != _generation || cts.IsCancellationRequested)
+            await session.StartAsync(progress, stages);
+            if (generation != _generation || !ReferenceEquals(_session, session))
             {
-                await session.DisposeAsync();
                 return;
             }
 
-            _torrentSession = session;
-            _currentMediaUrl = session.Url;
-            FileNameText.Text = Path.GetFileName(session.FileName);
-            LoadingTitle.Text = "正在启动播放器…";
-            LoadingDetail.Text = $"文件：{Path.GetFileName(session.FileName)}\n正在启动 mpv 并读取片源…";
-
-            if (!await WaitForVideoBoundsAsync(cts.Token))
-            {
-                throw new InvalidOperationException("播放器区域还没有准备好。");
-            }
-
-            TryGetVideoBounds(out var x, out var y, out var width, out var height);
-            var parent = WinRT.Interop.WindowNative.GetWindowHandle(App.Shell);
-            var mpv = await MpvPlaybackSession.StartAsync(
-                parent,
-                x,
-                y,
-                width,
-                height,
-                session.Url,
-                App.StorageRoot,
-                App.Store.State.Settings.HardwareDecoding,
-                cts.Token);
-
-            if (generation != _generation || cts.IsCancellationRequested)
-            {
-                await mpv.DisposeAsync();
-                return;
-            }
-
-            if (!App.Store.State.Settings.AutoPlay)
-            {
-                await mpv.SetPausedAsync(true);
-            }
-
-            _mpv = mpv;
-            await ApplyStoredPlaybackPreferencesAsync(mpv);
-            LoadingTitle.Text = "正在缓冲画面…";
-            LoadingDetail.Text = $"文件：{Path.GetFileName(session.FileName)}\nmpv 正在读取片源，请稍候…";
-
+            var mpv = session.Player ?? throw new InvalidOperationException("播放器没有启动。");
             var previous = FindPreviousHistory(request);
             var resumeSeconds = ResolveResumeSeconds(previous);
             App.Store.RecordPlayback(new HistoryRecord
@@ -229,112 +205,61 @@ public sealed partial class PlayerPage : Page
                 PositionSeconds = resumeSeconds,
                 DurationSeconds = previous?.DurationSeconds ?? 0,
                 WatchedAt = DateTimeOffset.Now,
+                Cloud = request.Cloud,
             });
 
-            StartTimer(generation, cts.Token);
-            await TryResumePlaybackAsync(mpv, resumeSeconds, cts.Token);
+            StartTimer(generation, session.CancellationToken);
+            await TryResumePlaybackAsync(mpv, resumeSeconds, session.CancellationToken);
         }
         catch (OperationCanceledException)
         {
-            // Navigating away or starting another source cancels the setup.
+            // Navigating away, stopping the page or starting another source.
         }
         catch (Exception ex)
         {
-            if (generation == _generation)
+            if (generation == _generation && ReferenceEquals(_session, session))
             {
+                App.Log($"Player start failed: {ex}");
+                _session = null;
+                await App.Playback.EndAsync(session);
                 ShowPlaybackError(ex.Message);
             }
         }
     }
 
-    private async Task StartDirectPlaybackAsync(
-        PlaybackStartRequest request,
-        int generation,
-        CancellationToken token)
+    private void ApplyPlaybackStage(PlaybackStageUpdate update)
     {
-        var fileName = string.IsNullOrWhiteSpace(request.DirectFileName)
-            ? request.Source.FileName
-            : request.DirectFileName!;
-        var providerLabel = request.Source.ProviderName;
-        FileNameText.Text = Path.GetFileName(fileName);
-        LoadingTitle.Text = "正在启动播放器…";
-        LoadingDetail.Text = $"文件：{Path.GetFileName(fileName)}\n正在使用{providerLabel}会话打开播放地址…";
-        StatusText.Text = $"{providerLabel} · 正在连接播放地址…";
+        if (update.FileName is not null)
+        {
+            FileNameText.Text = update.FileName;
+        }
 
+        if (update.LoadingTitle is not null)
+        {
+            LoadingTitle.Text = update.LoadingTitle;
+        }
+
+        if (update.LoadingDetail is not null)
+        {
+            LoadingDetail.Text = update.LoadingDetail;
+        }
+
+        if (update.StatusText is not null)
+        {
+            StatusText.Text = update.StatusText;
+        }
+    }
+
+    private async Task<PlaybackSurfaceBounds?> WaitForPlaybackSurfaceAsync(CancellationToken token)
+    {
         if (!await WaitForVideoBoundsAsync(token))
         {
-            throw new InvalidOperationException("播放器区域还没有准备好。");
+            return null;
         }
 
-        TryGetVideoBounds(out var x, out var y, out var width, out var height);
-        var parent = WinRT.Interop.WindowNative.GetWindowHandle(App.Shell);
-        var playbackUrl = request.DirectUrl!;
-        if (request.DirectLength > 0)
-        {
-            var provider = request.Source.ProviderId;
-            var cookie = CloudCredentialStore.Get(provider)?.Cookie
-                         ?? throw new InvalidOperationException("网盘登录会话已失效，请重新扫码登录。");
-            var isBaidu = provider == "baidu";
-            var referer = isBaidu ? "https://pan.baidu.com/" : "https://pan.quark.cn/";
-            var userAgent = isBaidu ? "netdisk" : QuarkAccountService.UserAgent;
-            var directUrl = request.DirectUrl!;
-            var directLength = request.DirectLength;
-            // One HTTP range connection per request so the player's head and
-            // container-index (tail) reads run in parallel.
-            var rangeServer = new RangeHttpServer(
-                _ => Task.FromResult<Stream>(new HttpRangeStream(directUrl, directLength, cookie, referer, userAgent)),
-                directLength,
-                fileName);
-            _directRangeServer = rangeServer;
-            playbackUrl = rangeServer.Url;
-            LoadingDetail.Text = $"文件：{Path.GetFileName(fileName)}\n已通过本机 Range 中转读取{providerLabel}片源…";
-        }
-
-        _currentMediaUrl = playbackUrl;
-        var mpv = await MpvPlaybackSession.StartAsync(
-            parent,
-            x,
-            y,
-            width,
-            height,
-            playbackUrl,
-            App.StorageRoot,
-            App.Store.State.Settings.HardwareDecoding,
-            token);
-
-        if (generation != _generation || token.IsCancellationRequested)
-        {
-            await mpv.DisposeAsync();
-            return;
-        }
-
-        if (!App.Store.State.Settings.AutoPlay)
-        {
-            await mpv.SetPausedAsync(true);
-        }
-
-        _mpv = mpv;
-        await ApplyStoredPlaybackPreferencesAsync(mpv);
-        LoadingTitle.Text = "正在缓冲画面…";
-        LoadingDetail.Text = $"文件：{Path.GetFileName(fileName)}\nmpv 正在读取{providerLabel}片源，请稍候…";
-        var previous = FindPreviousHistory(request);
-        var resumeSeconds = ResolveResumeSeconds(previous);
-        App.Store.RecordPlayback(new HistoryRecord
-        {
-            MediaId = request.Media.Id,
-            SourceId = request.Source.Id,
-            SourceLabel = request.Source.SourceLabel,
-            ProviderName = request.Source.ProviderName,
-            SizeText = request.Source.SizeText,
-            Season = request.Season,
-            Episode = request.Episode,
-            PositionSeconds = resumeSeconds,
-            DurationSeconds = previous?.DurationSeconds ?? 0,
-            WatchedAt = DateTimeOffset.Now,
-        });
-
-        StartTimer(generation, token);
-        await TryResumePlaybackAsync(mpv, resumeSeconds, token);
+        return TryGetVideoBounds(out var x, out var y, out var width, out var height)
+            ? new PlaybackSurfaceBounds(x, y, width, height)
+            : null;
     }
 
     private static HistoryRecord? FindPreviousHistory(PlaybackStartRequest request) =>
@@ -403,7 +328,22 @@ public sealed partial class PlayerPage : Page
         _timer = DispatcherQueue.CreateTimer();
         _timer.Interval = TimeSpan.FromMilliseconds(500);
         _timer.IsRepeating = true;
-        _timer.Tick += async (_, _) => await PollPlaybackAsync(generation, token);
+        _timer.Tick += async (_, _) =>
+        {
+            if (generation != _generation || Interlocked.Exchange(ref _pollInFlight, 1) != 0)
+            {
+                return;
+            }
+
+            try
+            {
+                await PollPlaybackAsync(generation, token);
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _pollInFlight, 0);
+            }
+        };
         _timer.Start();
     }
 
@@ -414,8 +354,9 @@ public sealed partial class PlayerPage : Page
             return;
         }
 
-        var mpv = _mpv;
-        if (mpv is null)
+        var session = _session;
+        var mpv = session?.Player;
+        if (session is null || mpv is null)
         {
             return;
         }
@@ -428,8 +369,14 @@ public sealed partial class PlayerPage : Page
         {
             return;
         }
+        catch (Exception ex)
+        {
+            App.Log("Playback poll failed: " + ex.Message);
+            return;
+        }
 
-        if (generation != _generation || !ReferenceEquals(mpv, _mpv))
+        if (generation != _generation || !ReferenceEquals(session, _session) ||
+            !ReferenceEquals(mpv, session.Player))
         {
             return;
         }
@@ -437,7 +384,12 @@ public sealed partial class PlayerPage : Page
         if (mpv.HasExited && !mpv.Ended)
         {
             _timer?.Stop();
-            await StopCurrentAsync();
+            if (ReferenceEquals(_session, session))
+            {
+                _session = null;
+            }
+
+            await App.Playback.EndAsync(session);
             if (generation == _generation)
             {
                 ShowPlaybackError(_hasFirstFrame
@@ -482,7 +434,7 @@ public sealed partial class PlayerPage : Page
                 historyRequest.Media.Id, historyRequest.Season, historyRequest.Episode, position, duration);
         }
 
-        var snapshot = _torrentSession?.Snapshot();
+        var snapshot = session.Torrent?.Snapshot();
         if (snapshot is not null)
         {
             StatusText.Text = mpv.Ended
@@ -518,7 +470,7 @@ public sealed partial class PlayerPage : Page
 
     private async Task RefreshTracksAsync()
     {
-        var mpv = _mpv;
+        var mpv = CurrentMpv;
         if (mpv is null)
         {
             TracksStatusText.Text = "播放器还没有准备好。";
@@ -596,37 +548,37 @@ public sealed partial class PlayerPage : Page
 
     private async void SubtitleCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_settingTrackCombos || _mpv is null)
+        if (_settingTrackCombos || CurrentMpv is null)
         {
             return;
         }
 
         if (SubtitleCombo.SelectedItem is ComboBoxItem { Tag: int id })
         {
-            await _mpv.SelectTrackAsync("sub", id);
+            await CurrentMpv.SelectTrackAsync("sub", id);
         }
         else if (SubtitleCombo.SelectedIndex == 0)
         {
-            await _mpv.SelectTrackAsync("sub", null);
+            await CurrentMpv.SelectTrackAsync("sub", null);
         }
     }
 
     private async void AudioCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_settingTrackCombos || _mpv is null)
+        if (_settingTrackCombos || CurrentMpv is null)
         {
             return;
         }
 
         if (AudioCombo.SelectedItem is ComboBoxItem { Tag: int id })
         {
-            await _mpv.SelectTrackAsync("audio", id);
+            await CurrentMpv.SelectTrackAsync("audio", id);
         }
     }
 
     private async void SpeedCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_settingTrackCombos || _mpv is null)
+        if (_settingTrackCombos || CurrentMpv is null)
         {
             return;
         }
@@ -635,7 +587,7 @@ public sealed partial class PlayerPage : Page
             double.TryParse(value, System.Globalization.NumberStyles.Float,
                 System.Globalization.CultureInfo.InvariantCulture, out var speed))
         {
-            await _mpv.SetSpeedAsync(speed);
+            await CurrentMpv.SetSpeedAsync(speed);
             App.Store.State.Settings.PlaybackSpeed = speed;
             App.Store.Save();
         }
@@ -643,12 +595,12 @@ public sealed partial class PlayerPage : Page
 
     private async void VolumeSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
     {
-        if (_settingTrackCombos || _mpv is null)
+        if (_settingTrackCombos || CurrentMpv is null)
         {
             return;
         }
 
-        await _mpv.SetVolumeAsync(e.NewValue);
+        await CurrentMpv.SetVolumeAsync(e.NewValue);
         App.Store.State.Settings.PlaybackVolume = e.NewValue;
         App.Store.Save();
     }
@@ -660,20 +612,6 @@ public sealed partial class PlayerPage : Page
         return index >= 0 ? index : 1;
     }
 
-    private static async Task ApplyStoredPlaybackPreferencesAsync(MpvPlaybackSession mpv)
-    {
-        var saved = App.Store.State.Settings;
-        if (Math.Abs(saved.PlaybackVolume - 80) > 0.01)
-        {
-            await mpv.SetVolumeAsync(saved.PlaybackVolume);
-        }
-
-        if (Math.Abs(saved.PlaybackSpeed - 1) > 0.01)
-        {
-            await mpv.SetSpeedAsync(saved.PlaybackSpeed);
-        }
-    }
-
     private void UpdateSubtitleDelayText()
     {
         SubtitleDelayText.Text = $"字幕延迟：{_subtitleDelay:+0.0;-0.0;0.0} 秒";
@@ -681,7 +619,7 @@ public sealed partial class PlayerPage : Page
 
     private async Task AdjustSubtitleDelayAsync(double delta, bool reset = false)
     {
-        var mpv = _mpv;
+        var mpv = CurrentMpv;
         if (mpv is null)
         {
             return;
@@ -706,8 +644,9 @@ public sealed partial class PlayerPage : Page
 
     private async void AutoAlignSubtitle_Click(object sender, RoutedEventArgs e)
     {
-        var mpv = _mpv;
-        var mediaUrl = _currentMediaUrl;
+        var session = _session;
+        var mpv = session?.Player;
+        var mediaUrl = session?.BackgroundMediaUrl ?? session?.MediaUrl;
         var subtitlePath = _subtitleFilePath;
         var generation = _generation;
         SubtitleAlignmentStatusText.Visibility = Visibility.Visible;
@@ -781,7 +720,7 @@ public sealed partial class PlayerPage : Page
 
     private async void AddSubtitleButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_mpv is null)
+        if (CurrentMpv is null)
         {
             return;
         }
@@ -802,12 +741,12 @@ public sealed partial class PlayerPage : Page
                 picker,
                 WinRT.Interop.WindowNative.GetWindowHandle(App.Shell));
             var file = await picker.PickSingleFileAsync();
-            if (file is null || _mpv is null)
+            if (file is null || CurrentMpv is null)
             {
                 return;
             }
 
-            var ok = await _mpv.AddSubtitleAsync(file.Path, Path.GetFileNameWithoutExtension(file.Name), "chi");
+            var ok = await CurrentMpv.AddSubtitleAsync(file.Path, Path.GetFileNameWithoutExtension(file.Name), "chi");
             if (!ok)
             {
                 TracksStatusText.Text = "mpv 未能加载这个字幕文件。";
@@ -886,7 +825,7 @@ public sealed partial class PlayerPage : Page
             return;
         }
 
-        var mpv = _mpv;
+        var mpv = CurrentMpv;
         if (mpv is null)
         {
             return;
@@ -933,7 +872,7 @@ public sealed partial class PlayerPage : Page
         }
 
         _autoSubtitleTried = true;
-        var mpv = _mpv;
+        var mpv = CurrentMpv;
         if (mpv is null)
         {
             return;
@@ -1038,7 +977,7 @@ public sealed partial class PlayerPage : Page
 
     private async void SeekTimer_Tick(DispatcherQueueTimer sender, object args)
     {
-        var mpv = _mpv;
+        var mpv = CurrentMpv;
         if (mpv is null)
         {
             return;
@@ -1056,7 +995,7 @@ public sealed partial class PlayerPage : Page
 
     private void SeekSlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
     {
-        if (_updatingSlider || _mpv is null)
+        if (_updatingSlider || CurrentMpv is null)
         {
             return;
         }
@@ -1073,19 +1012,19 @@ public sealed partial class PlayerPage : Page
     private void SeekSlider_PointerReleased(object sender, PointerRoutedEventArgs e)
     {
         _draggingSlider = false;
-        if (_mpv is null)
+        if (CurrentMpv is null)
         {
             return;
         }
 
         _pendingSeek = SeekSlider.Value;
         _seekTimer?.Stop();
-        _ = _mpv.SeekAsync(_pendingSeek);
+        _ = CurrentMpv.SeekAsync(_pendingSeek);
     }
 
     private async void PlayPause_Click(object sender, RoutedEventArgs e)
     {
-        var mpv = _mpv;
+        var mpv = CurrentMpv;
         if (mpv is null)
         {
             return;
@@ -1097,9 +1036,9 @@ public sealed partial class PlayerPage : Page
 
     private void VideoHost_SizeChanged(object sender, SizeChangedEventArgs e)
     {
-        if (_mpv is not null && TryGetVideoBounds(out var x, out var y, out var width, out var height))
+        if (CurrentMpv is not null && TryGetVideoBounds(out var x, out var y, out var width, out var height))
         {
-            _mpv.UpdateBounds(x, y, width, height);
+            CurrentMpv.UpdateBounds(x, y, width, height);
         }
     }
 
@@ -1202,32 +1141,26 @@ public sealed partial class PlayerPage : Page
         return width > 0 && height > 0;
     }
 
-    private async Task StopCurrentAsync()
+    /// <summary>
+    /// Called by App.ShutdownAsync after the window close was cancelled. The
+    /// PlaybackManager waits for the whole setup/cleanup chain, including a
+    /// player or torrent that was attached after the cancel request.
+    /// </summary>
+    public async Task ShutdownAsync()
     {
+        _generation++;
+        try { _alignCts?.Cancel(); } catch { }
         _timer?.Stop();
         _seekTimer?.Stop();
 
-        var mpv = _mpv;
-        _mpv = null;
-        if (mpv is not null)
+        var session = _session;
+        _session = null;
+        if (session is not null)
         {
-            try { await mpv.DisposeAsync(); } catch { }
+            await App.Playback.EndAsync(session);
         }
 
-        var torrent = _torrentSession;
-        _torrentSession = null;
-        if (torrent is not null)
-        {
-            try { await torrent.DisposeAsync(); } catch { }
-        }
-
-        var directServer = _directRangeServer;
-        _directRangeServer = null;
-        if (directServer is not null)
-        {
-            try { await directServer.DisposeAsync(); } catch { }
-        }
-
+        SetFullScreen(false);
     }
 
     private void Back_Click(object sender, RoutedEventArgs e) => App.Shell.GoBack("home");
@@ -1250,19 +1183,80 @@ public sealed partial class PlayerPage : Page
             _isFullScreen = fullScreen;
             ToolTipService.SetToolTip(FullScreenButton, fullScreen ? "退出全屏" : "全屏");
             FullScreenButtonText.Text = fullScreen ? "退出全屏" : "全屏";
-            // Fullscreen keeps the player's own control rows (seek bar, play /
-            // pause, speed, volume, subtitle / audio pickers, exit-fullscreen
-            // button) — hiding them left no controls at all — while the app shell
-            // (sidebar + title strip) and page margin are collapsed by
-            // MainWindow.SetPlayerFullScreenChrome so the video gets the space.
             PlayerRoot.Margin = fullScreen ? new Thickness(0) : _normalRootMargin;
+            VideoFrame.CornerRadius = fullScreen ? new CornerRadius(0) : new CornerRadius(16);
+            VideoFrame.BorderThickness = fullScreen ? new Thickness(0) : new Thickness(1);
             App.Shell.SetPlayerFullScreenChrome(fullScreen);
+            _fullScreenChromeTimer?.Stop();
+            _fullScreenChromeVisible = false;
+            ApplyFullScreenChromeVisibility();
         }
         catch (Exception ex)
         {
             App.Log("Fullscreen toggle failed: " + ex.Message);
         }
     }
+
+    /// <summary>
+    /// True fullscreen: the video fills the display and every XAML control row
+    /// is collapsed. Moving the pointer reveals the regular header/seek rows;
+    /// they hide again after 3 seconds of no pointer movement. F11 / Esc /
+    /// double-click always leave fullscreen, Space / ← / → stay available.
+    /// </summary>
+    private void ApplyFullScreenChromeVisibility()
+    {
+        var show = !_isFullScreen || _fullScreenChromeVisible;
+        var visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        PlayerHeader.Visibility = visibility;
+        SeekRow.Visibility = visibility;
+        BottomInfoRow.Visibility = visibility;
+    }
+
+    private void PlayerRoot_PointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        if (_isFullScreen)
+        {
+            RevealFullScreenChrome();
+        }
+    }
+
+    private void RevealFullScreenChrome()
+    {
+        if (!_isFullScreen)
+        {
+            return;
+        }
+
+        if (!_fullScreenChromeVisible)
+        {
+            _fullScreenChromeVisible = true;
+            ApplyFullScreenChromeVisibility();
+        }
+
+        if (_fullScreenChromeTimer is null)
+        {
+            _fullScreenChromeTimer = DispatcherQueue.CreateTimer();
+            _fullScreenChromeTimer.Interval = TimeSpan.FromSeconds(3);
+            _fullScreenChromeTimer.IsRepeating = false;
+            _fullScreenChromeTimer.Tick += (_, _) =>
+            {
+                if (!_isFullScreen)
+                {
+                    return;
+                }
+
+                _fullScreenChromeVisible = false;
+                ApplyFullScreenChromeVisibility();
+            };
+        }
+
+        _fullScreenChromeTimer.Stop();
+        _fullScreenChromeTimer.Start();
+    }
+
+    internal void RevealFullScreenChromeForSmoke() => RevealFullScreenChrome();
+
+    internal bool FullScreenChromeVisibleForSmoke => _fullScreenChromeVisible;
 
     internal bool ToggleFullScreenForSmoke()
     {
@@ -1281,14 +1275,40 @@ public sealed partial class PlayerPage : Page
     internal bool IsFullScreenForSmoke => _isFullScreen;
 
     internal bool FullScreenLayoutForSmoke =>
-        _isFullScreen && PlayerHeader.Visibility == Visibility.Visible &&
-        SeekRow.Visibility == Visibility.Visible && BottomInfoRow.Visibility == Visibility.Visible &&
-        PlayerRoot.Margin == new Thickness(0);
+        _isFullScreen && PlayerHeader.Visibility == Visibility.Collapsed &&
+        SeekRow.Visibility == Visibility.Collapsed && BottomInfoRow.Visibility == Visibility.Collapsed &&
+        PlayerRoot.Margin == new Thickness(0) && VideoFrame.CornerRadius == new CornerRadius(0) &&
+        VideoFrame.BorderThickness == new Thickness(0);
 
     internal double VideoHostWidthForSmoke => VideoHost.ActualWidth;
 
-    private void FullScreenShortcut_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    private async void FullScreenShortcut_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
+        if (sender.Key is Windows.System.VirtualKey.Space or
+            Windows.System.VirtualKey.Left or
+            Windows.System.VirtualKey.Right)
+        {
+            var mpv = CurrentMpv;
+            if (mpv is null)
+            {
+                return;
+            }
+
+            args.Handled = true;
+            if (sender.Key == Windows.System.VirtualKey.Space)
+            {
+                await mpv.TogglePauseAsync();
+                PlayPauseIcon.Glyph = mpv.IsPaused || mpv.Ended ? PlayGlyph : PauseGlyph;
+            }
+            else
+            {
+                var delta = sender.Key == Windows.System.VirtualKey.Left ? -5 : 5;
+                await mpv.SeekAsync(mpv.Position + delta);
+            }
+
+            return;
+        }
+
         if (sender.Key == Windows.System.VirtualKey.Escape)
         {
             if (!_isFullScreen)
@@ -1305,11 +1325,27 @@ public sealed partial class PlayerPage : Page
         SetFullScreen(!_isFullScreen);
     }
 
+    private async void VideoHost_Tapped(object sender, TappedRoutedEventArgs e)
+    {
+        var mpv = CurrentMpv;
+        if (mpv is null)
+        {
+            return;
+        }
+
+        await mpv.TogglePauseAsync();
+        PlayPauseIcon.Glyph = mpv.IsPaused || mpv.Ended ? PlayGlyph : PauseGlyph;
+    }
+
+    private void VideoHost_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e) =>
+        SetFullScreen(!_isFullScreen);
+
     private void ChooseSource_Click(object sender, RoutedEventArgs e)
     {
         if (_request is not null)
         {
             App.Shell.Navigate("detail", _request.Media.Id);
+            App.Shell.RemovePreviousPlayerFromBackStack();
         }
     }
 
@@ -1317,7 +1353,7 @@ public sealed partial class PlayerPage : Page
     {
         if (_request is not null)
         {
-            await StartPlaybackAsync(_request);
+            await RunPlaybackAsync(_request);
         }
     }
 
@@ -1341,11 +1377,11 @@ public sealed partial class PlayerPage : Page
 
     internal bool HasFirstFrameForSmoke => _hasFirstFrame;
 
-    internal bool IsPlayingForSmoke => _mpv is not null && !_mpv.HasExited && _hasFirstFrame;
+    internal bool IsPlayingForSmoke => CurrentMpv is not null && !CurrentMpv.HasExited && _hasFirstFrame;
 
-    internal double PositionForSmoke => _mpv?.Position ?? 0;
+    internal double PositionForSmoke => CurrentMpv?.Position ?? 0;
 
-    internal double DurationForSmoke => _mpv?.Duration ?? 0;
+    internal double DurationForSmoke => CurrentMpv?.Duration ?? 0;
 
     internal string StatusForSmoke => StatusText.Text;
 
@@ -1353,7 +1389,7 @@ public sealed partial class PlayerPage : Page
 
     internal async Task<bool> AddExternalSubtitleForSmokeAsync(string path)
     {
-        var mpv = _mpv;
+        var mpv = CurrentMpv;
         if (mpv is null)
         {
             return false;
@@ -1372,7 +1408,7 @@ public sealed partial class PlayerPage : Page
 
     internal async Task<(int SubtitleTracks, bool SubtitleSelected, double Delay)> SubtitleStateForSmokeAsync()
     {
-        var mpv = _mpv;
+        var mpv = CurrentMpv;
         if (mpv is null)
         {
             return (0, false, 0);
@@ -1387,13 +1423,13 @@ public sealed partial class PlayerPage : Page
 
     internal async Task<int> AudioTrackCountForSmokeAsync()
     {
-        var mpv = _mpv;
+        var mpv = CurrentMpv;
         return mpv is null ? 0 : (await mpv.GetTracksAsync()).Count(track => track.Type == "audio");
     }
 
     internal async Task<bool> SetSubtitleDelayForSmokeAsync(double seconds)
     {
-        var mpv = _mpv;
+        var mpv = CurrentMpv;
         if (mpv is null || !await mpv.SetSubtitleDelayAsync(seconds))
         {
             return false;
@@ -1407,7 +1443,7 @@ public sealed partial class PlayerPage : Page
 
     internal async Task<bool> SetSpeedForSmokeAsync(double speed)
     {
-        var mpv = _mpv;
+        var mpv = CurrentMpv;
         if (mpv is null || !await mpv.SetSpeedAsync(speed))
         {
             return false;
@@ -1417,11 +1453,11 @@ public sealed partial class PlayerPage : Page
     }
 
     internal async Task<double> GetSpeedForSmokeAsync() =>
-        _mpv is null ? 0 : await _mpv.GetSpeedAsync();
+        CurrentMpv is null ? 0 : await CurrentMpv.GetSpeedAsync();
 
     internal async Task<bool> SetVolumeForSmokeAsync(double volume)
     {
-        var mpv = _mpv;
+        var mpv = CurrentMpv;
         if (mpv is null || !await mpv.SetVolumeAsync(volume))
         {
             return false;
@@ -1431,7 +1467,7 @@ public sealed partial class PlayerPage : Page
     }
 
     internal async Task<double> GetVolumeForSmokeAsync() =>
-        _mpv is null ? 0 : await _mpv.GetVolumeAsync();
+        CurrentMpv is null ? 0 : await CurrentMpv.GetVolumeAsync();
 
     internal async Task<(int Total, int Chinese)> SearchOnlineSubtitlesForSmokeAsync()
     {
@@ -1452,7 +1488,7 @@ public sealed partial class PlayerPage : Page
     internal async Task<bool> ApplyFirstOnlineSubtitleForSmokeAsync()
     {
         var subtitle = PickBestOnlineSubtitle(_onlineSubtitles, _request?.Source.FileName);
-        var mpv = _mpv;
+        var mpv = CurrentMpv;
         if (subtitle is null || mpv is null)
         {
             return false;
@@ -1471,7 +1507,7 @@ public sealed partial class PlayerPage : Page
 
     internal async Task<bool> TestSubtitleFpsAlignmentForSmokeAsync()
     {
-        var mpv = _mpv;
+        var mpv = CurrentMpv;
         if (mpv is null)
         {
             return false;

@@ -20,6 +20,8 @@ local.properties
 /windows/CloudTv.Desktop/obj/
 /windows/tools/TorrentProbe/bin/
 /windows/tools/TorrentProbe/obj/
+/windows/tests/**/bin/
+/windows/tests/**/obj/
 /windows/dist/
 /windows/**/profile/
 /windows/**/smoke-profile/

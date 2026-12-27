@@ -26,10 +26,38 @@ public sealed class HistoryRecord
     public double PositionSeconds { get; set; }
     public double DurationSeconds { get; set; }
     public DateTimeOffset WatchedAt { get; set; }
+    /// <summary>
+    /// For a cloud-share playback: enough of the share/file identity to resolve
+    /// it again without another PanSou search. Null for torrent/magnet plays.
+    /// </summary>
+    public CloudPlaybackReference? Cloud { get; set; }
+}
+
+/// <summary>The share file behind a cloud playback, persisted in the history row.</summary>
+public sealed class CloudPlaybackReference
+{
+    public string Provider { get; set; } = string.Empty;
+    public string ShareUrl { get; set; } = string.Empty;
+    public string SharePassword { get; set; } = string.Empty;
+    public string ShareNote { get; set; } = string.Empty;
+    public string ShareSource { get; set; } = string.Empty;
+    public string FileName { get; set; } = string.Empty;
+    public string FilePath { get; set; } = string.Empty;
+    public long Size { get; set; }
+    public string Fid { get; set; } = string.Empty;
+    public string FidToken { get; set; } = string.Empty;
+    public string ParentId { get; set; } = string.Empty;
+
+    public bool IsUsable =>
+        Provider is "quark" or "baidu" &&
+        !string.IsNullOrWhiteSpace(ShareUrl) &&
+        !string.IsNullOrWhiteSpace(FileName) &&
+        !string.IsNullOrWhiteSpace(Fid);
 }
 
 public sealed class AppState
 {
+    public int SchemaVersion { get; set; } = 1;
     public List<string> Favorites { get; set; } = [];
     public List<HistoryRecord> History { get; set; } = [];
     public AppSettings Settings { get; set; } = new();

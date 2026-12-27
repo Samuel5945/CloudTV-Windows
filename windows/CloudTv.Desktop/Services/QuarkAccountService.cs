@@ -10,7 +10,8 @@ public sealed record QuarkPlaybackSource(
     string FileName,
     string HeaderFields,
     string FileId,
-    bool ReusedExisting);
+    bool ReusedExisting,
+    long Size = 0);
 
 /// <summary>
 /// Quark account APIs using the locally saved WebView2 session cookie. The
@@ -60,10 +61,17 @@ public static class QuarkAccountService
         if (targetId is null)
         {
             var stoken = await GetShareTokenAsync(shareId, share.Password, cookie, token);
+            // share_fid_token is bound to the stoken it was requested with.
+            // The token saved during the earlier file listing belongs to a
+            // different stoken, so Quark rejects it with 41020 "转存文件token
+            // 校验异常". Re-read the file token with the stoken we are about
+            // to send to sharepage/save.
+            var fidToken = await GetFreshShareFileTokenAsync(shareId, stoken, file, cookie, token)
+                          ?? throw new InvalidOperationException("夸克分享文件 token 已失效，请返回并重新「查看文件」后再试。");
             var saveBody = new
             {
                 fid_list = new[] { file.Fid },
-                fid_token_list = new[] { file.FidToken },
+                fid_token_list = new[] { fidToken },
                 to_pdir_fid = destinationId,
                 pwd_id = shareId,
                 stoken,
@@ -105,13 +113,127 @@ public static class QuarkAccountService
 
         using var download = await SendAsync(
             HttpMethod.Post, DriveBase + "file/download?pr=ucpro&fr=pc", cookie, new { fids = new[] { targetId } }, token);
-        var url = FirstString(download.RootElement, "data", "download_url");
-        if (string.IsNullOrWhiteSpace(url))
+        if (!TryReadDownload(download.RootElement, out var url, out _, out var downloadedSize) ||
+            string.IsNullOrWhiteSpace(url))
         {
             throw new InvalidOperationException("夸克网盘没有返回播放地址。");
         }
 
-        return new QuarkPlaybackSource(url, file.Name, "Referer: https://pan.quark.cn/, Cookie: " + cookie, targetId!, reused);
+        return new QuarkPlaybackSource(
+            url,
+            file.Name,
+            "Referer: https://pan.quark.cn/, Cookie: " + cookie,
+            targetId!,
+            reused,
+            downloadedSize > 0 ? downloadedSize : file.Size);
+    }
+
+    /// <summary>
+    /// Resolve a file that is already in this account's TVCloud (used by history
+    /// resume for rows written before the share metadata was persisted).
+    /// </summary>
+    public static async Task<QuarkPlaybackSource> ResolveSavedFileAsync(
+        string fileId,
+        CancellationToken token = default)
+    {
+        if (string.IsNullOrWhiteSpace(fileId))
+        {
+            throw new ArgumentException("缺少夸克网盘文件 ID。", nameof(fileId));
+        }
+
+        var session = CloudCredentialStore.Get("quark")
+                      ?? throw new InvalidOperationException("请先到「设置 → 网盘连接」扫码登录夸克网盘。");
+        var cookie = session.Cookie;
+        using var download = await SendAsync(
+            HttpMethod.Post, DriveBase + "file/download?pr=ucpro&fr=pc", cookie, new { fids = new[] { fileId } }, token);
+        if (!TryReadDownload(download.RootElement, out var url, out var fileName, out var size) ||
+            string.IsNullOrWhiteSpace(url))
+        {
+            throw new InvalidOperationException("夸克网盘没有返回这个已转存文件的播放地址。");
+        }
+
+        return new QuarkPlaybackSource(
+            url,
+            string.IsNullOrWhiteSpace(fileName) ? fileId : fileName,
+            "Referer: https://pan.quark.cn/, Cookie: " + cookie,
+            fileId,
+            true,
+            size);
+    }
+
+    private static bool TryReadDownload(JsonElement root, out string url, out string fileName, out long size)
+    {
+        url = string.Empty;
+        fileName = string.Empty;
+        size = 0;
+        if (!root.TryGetProperty("data", out var data) ||
+            data.ValueKind != JsonValueKind.Array ||
+            data.GetArrayLength() == 0)
+        {
+            return false;
+        }
+
+        var first = data[0];
+        url = ReadString(first, "download_url");
+        fileName = ReadString(first, "file_name");
+        if (first.TryGetProperty("size", out var sizeElement))
+        {
+            if (sizeElement.ValueKind == JsonValueKind.Number && sizeElement.TryGetInt64(out var parsed))
+            {
+                size = parsed;
+            }
+            else if (sizeElement.ValueKind == JsonValueKind.String &&
+                     long.TryParse(sizeElement.GetString(), out var parsedText))
+            {
+                size = parsedText;
+            }
+        }
+
+        return url.Length > 0;
+    }
+
+    private static async Task<string?> GetFreshShareFileTokenAsync(
+        string shareId,
+        string stoken,
+        CloudShareFile file,
+        string cookie,
+        CancellationToken token)
+    {
+        for (var page = 1; page <= 10; page++)
+        {
+            var url = ShareBase + "share/sharepage/detail?pr=ucpro&fr=pc" +
+                      "&pwd_id=" + Uri.EscapeDataString(shareId) +
+                      "&stoken=" + Uri.EscapeDataString(stoken) +
+                      "&pdir_fid=" + Uri.EscapeDataString(file.ParentId) +
+                      "&force=0&_page=" + page + "&_size=100";
+            using var detail = await SendAsync(HttpMethod.Get, url, cookie, null, token);
+            if (!detail.RootElement.TryGetProperty("data", out var data) ||
+                !data.TryGetProperty("list", out var list) ||
+                list.ValueKind != JsonValueKind.Array)
+            {
+                return null;
+            }
+
+            var count = 0;
+            foreach (var item in list.EnumerateArray())
+            {
+                count++;
+                if (!string.Equals(ReadString(item, "fid"), file.Fid, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var fresh = ReadString(item, "share_fid_token");
+                return string.IsNullOrWhiteSpace(fresh) ? null : fresh;
+            }
+
+            if (count < 100)
+            {
+                return null;
+            }
+        }
+
+        return null;
     }
 
     private static string GetShareId(string url)

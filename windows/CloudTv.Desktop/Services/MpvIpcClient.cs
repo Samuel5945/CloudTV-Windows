@@ -16,6 +16,7 @@ public sealed class MpvIpcClient : IAsyncDisposable
     private readonly SemaphoreSlim _writeGate = new(1, 1);
     private int _nextId;
     private readonly Task _readLoop;
+    private volatile bool _closed;
 
     private MpvIpcClient(NamedPipeClientStream pipe)
     {
@@ -71,9 +72,20 @@ public sealed class MpvIpcClient : IAsyncDisposable
 
     public async Task<JsonElement> RequestAsync(object?[] command, CancellationToken token = default)
     {
+        if (_closed)
+        {
+            throw new IOException("mpv IPC 连接已关闭。");
+        }
+
         var id = Interlocked.Increment(ref _nextId);
         var tcs = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
         _pending[id] = tcs;
+        if (_closed)
+        {
+            _pending.TryRemove(id, out _);
+            throw new IOException("mpv IPC 连接已关闭。");
+        }
+
         var json = JsonSerializer.Serialize(new Dictionary<string, object?>
         {
             ["command"] = command,
@@ -159,6 +171,7 @@ public sealed class MpvIpcClient : IAsyncDisposable
         catch (ObjectDisposedException) { }
         finally
         {
+            _closed = true;
             foreach (var pending in _pending.Values)
             {
                 pending.TrySetException(new IOException("mpv IPC 连接已关闭。"));

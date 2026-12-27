@@ -75,7 +75,7 @@ public sealed partial class DetailPage : Page
         }
 
         ApplySourceOrder();
-        await LoadSourcesAsync();
+        await LoadPreferredSourcesAsync();
     }
 
     protected override void OnNavigatedFrom(NavigationEventArgs e)
@@ -179,7 +179,7 @@ public sealed partial class DetailPage : Page
             return;
         }
 
-        await LoadSourcesAsync();
+        await LoadPreferredSourcesAsync();
     }
 
     private async Task LoadSourcesAsync()
@@ -249,9 +249,13 @@ public sealed partial class DetailPage : Page
 
     private void UpdateSourceArea()
     {
+        var cloudFirst = App.Store.State.Settings.PreferCloudSources &&
+                         PanSouShareService.AnyShareSearchEnabled(App.Store.State.Settings);
         SourceLoadingPanel.Visibility = _sourceLoading ? Visibility.Visible : Visibility.Collapsed;
         SourceErrorText.Visibility = !_sourceLoading && _sourceError is not null ? Visibility.Visible : Visibility.Collapsed;
-        SourceEmptyText.Visibility = !_sourceLoading && _sourceError is null && _sources.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        SourceEmptyText.Visibility = !_sourceLoading && _sourceError is null && _sources.Count == 0 && !cloudFirst
+            ? Visibility.Visible
+            : Visibility.Collapsed;
         SourceRepeater.Visibility = !_sourceLoading && _sources.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 
         if (_sourceError is not null)
@@ -278,8 +282,17 @@ public sealed partial class DetailPage : Page
 
         if (_sources.Count == 0)
         {
-            SourceSubtitle.Text = "真实磁力搜索 · 0 个候选";
-            SourceHint.Text = "0 个候选";
+            if (cloudFirst)
+            {
+                SourceSubtitle.Text = "网盘优先：已自动搜索网盘分享；切到「磁力优先」后可搜索 BT 候选。";
+                SourceHint.Text = "未搜索磁力";
+            }
+            else
+            {
+                SourceSubtitle.Text = "真实磁力搜索 · 0 个候选";
+                SourceHint.Text = "0 个候选";
+            }
+
             return;
         }
 
@@ -300,16 +313,56 @@ public sealed partial class DetailPage : Page
         UpdateSourceArea();
     }
 
-    private void SourceOrderCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private async void SourceOrderCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_loadingSourceOrder)
         {
             return;
         }
 
-        App.Store.State.Settings.PreferCloudSources = SourceOrderCombo.SelectedIndex == 1;
+        var preferCloud = SourceOrderCombo.SelectedIndex == 1;
+        if (App.Store.State.Settings.PreferCloudSources == preferCloud)
+        {
+            ApplySourceOrder();
+            return;
+        }
+
+        App.Store.State.Settings.PreferCloudSources = preferCloud;
         App.Store.Save();
         ApplySourceOrder();
+        if (!preferCloud)
+        {
+            _cloudShareCts?.Cancel();
+        }
+
+        await LoadPreferredSourcesAsync();
+    }
+
+    /// <summary>
+    /// "网盘优先" must not just move the cloud block above the magnet list:
+    /// it should actually run the netdisk search instead of automatically
+    /// querying Torrentio / Knaben. "磁力优先" keeps the old magnet-first flow.
+    /// </summary>
+    private async Task LoadPreferredSourcesAsync()
+    {
+        var settings = App.Store.State.Settings;
+        if (settings.PreferCloudSources && PanSouShareService.AnyShareSearchEnabled(settings))
+        {
+            _sourceGeneration++;
+            _sourceCts?.Cancel();
+            _sourceCts?.Dispose();
+            _sourceCts = null;
+            _sourceLoading = false;
+            _sourceError = null;
+            _allSources = [];
+            _sources = [];
+            SourceRepeater.ItemsSource = null;
+            UpdateSourceArea();
+            await LoadCloudSharesAsync();
+            return;
+        }
+
+        await LoadSourcesAsync();
     }
 
     private void ApplySourceOrder()
@@ -726,6 +779,7 @@ public sealed partial class DetailPage : Page
                 playbackFileName = playback.FileName;
                 playbackFileId = playback.FileId;
                 headerFields = playback.HeaderFields;
+                playbackLength = playback.Size > 0 ? playback.Size : playbackLength;
             }
             else
             {
@@ -762,10 +816,14 @@ public sealed partial class DetailPage : Page
                     playbackUrl,
                     playbackFileName,
                     headerFields,
-                    DirectLength: playbackLength));
+                    DirectLength: playbackLength)
+                {
+                    Cloud = CloudPlaybackResolver.FromShareFile(file.Share, file),
+                });
         }
         catch (Exception ex)
         {
+            App.Log($"Cloud playback failed provider={provider} file={file.Name} share={file.Share.Url}: {ex}");
             ShowNotice("转存播放失败：" + ex.Message, InfoBarSeverity.Error);
             CloudShareFilesStatusText.Text = "转存播放失败：" + ex.Message;
         }
@@ -819,6 +877,7 @@ public sealed partial class DetailPage : Page
                 return;
             }
 
+            App.Log($"Cloud share file list failed provider={share.Provider} share={share.Url}: {ex}");
             CloudShareFilesHeader.Text = "分享文件解析失败";
             CloudShareFilesSubHeader.Text = ex.Message;
             CloudShareFilesPanel.Visibility = Visibility.Visible;

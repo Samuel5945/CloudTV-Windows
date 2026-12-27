@@ -17,11 +17,47 @@ SetCompressorDictSize 64
   !define STAGE_SIZE_KB 0
 !endif
 
-!define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\CloudTV"
-!define APP_REG_KEY "Software\CloudTV"
+!ifndef UNINSTALL_KEY
+  !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\CloudTV"
+!endif
+!ifndef APP_REG_KEY
+  !define APP_REG_KEY "Software\CloudTV"
+!endif
+!ifndef APP_DISPLAY_NAME
+  !define APP_DISPLAY_NAME "CloudTV"
+!endif
+!ifndef SHORTCUT_NAME
+  !define SHORTCUT_NAME "CloudTV"
+!endif
 
-Name "CloudTV ${VERSION}"
-Caption "安装 CloudTV ${VERSION}"
+; The marker lets upgrade/uninstall distinguish a dedicated CloudTV folder
+; from a user-selected shared folder. Older installs lack it; their
+; CloudTv.exe is accepted as proof of ownership.
+!macro StopRunningCloudTV
+  ; Try a normal close first (the app still has ~1s to flush state), then
+  ; make sure old versions / stuck windows cannot keep files locked.
+  nsExec::ExecToStack '"$SYSDIR\taskkill.exe" /IM CloudTv.exe /T'
+  Pop $0
+  Pop $1
+  Sleep 1500
+  nsExec::ExecToStack '"$SYSDIR\taskkill.exe" /IM CloudTv.exe /T /F'
+  Pop $0
+  Pop $1
+  Sleep 400
+!macroend
+
+!macro ValidateInstallDir
+  IfFileExists "$INSTDIR\.cloudtv-install" cloudtv_installdir_ok
+  IfFileExists "$INSTDIR\CloudTv.exe" cloudtv_installdir_ok
+  IfFileExists "$INSTDIR\*.*" cloudtv_installdir_conflict cloudtv_installdir_ok
+cloudtv_installdir_conflict:
+  MessageBox MB_OK|MB_ICONSTOP "所选安装文件夹不是空的，也没有已有的 CloudTV 安装。$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\n为避免卸载时误删其他文件，请选择一个空文件夹或单独的 CloudTV 子文件夹。" /SD IDOK
+  Abort
+cloudtv_installdir_ok:
+!macroend
+
+Name "${APP_DISPLAY_NAME} ${VERSION}"
+Caption "安装 ${APP_DISPLAY_NAME} ${VERSION}"
 OutFile "${OUT_FILE}"
 InstallDir "$LOCALAPPDATA\Programs\CloudTV"
 InstallDirRegKey HKCU "${APP_REG_KEY}" "InstallDir"
@@ -61,31 +97,35 @@ VIAddVersionKey "LegalCopyright" "GPL-3.0"
 
 Section "CloudTV 主程序" SecCore
   SectionIn RO
+  !insertmacro ValidateInstallDir
+  !insertmacro StopRunningCloudTV
   SetOutPath "$INSTDIR"
   CreateDirectory "$INSTDIR"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
 
   WriteRegStr HKCU "${APP_REG_KEY}" "InstallDir" "$INSTDIR"
-  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "CloudTV"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "${APP_DISPLAY_NAME}"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "CloudTV contributors"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\CloudTv.exe,0"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKCU "${UNINSTALL_KEY}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "URLInfoAbout" "https://github.com/BombingSquid/CloudTV"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "Comments" "CloudTV for Windows — TMDB 搜索、磁力与网盘播放客户端"
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "EstimatedSize" ${STAGE_SIZE_KB}
 SectionEnd
 
 Section "桌面快捷方式" SecDesktop
-  CreateShortcut "$DESKTOP\CloudTV.lnk" "$INSTDIR\CloudTv.exe"
+  CreateShortcut "$DESKTOP\${SHORTCUT_NAME}.lnk" "$INSTDIR\CloudTv.exe"
 SectionEnd
 
 Section "开始菜单快捷方式" SecStartMenu
-  CreateDirectory "$SMPROGRAMS\CloudTV"
-  CreateShortcut "$SMPROGRAMS\CloudTV\CloudTV.lnk" "$INSTDIR\CloudTv.exe"
-  CreateShortcut "$SMPROGRAMS\CloudTV\卸载 CloudTV.lnk" "$INSTDIR\Uninstall.exe"
+  CreateDirectory "$SMPROGRAMS\${SHORTCUT_NAME}"
+  CreateShortcut "$SMPROGRAMS\${SHORTCUT_NAME}\${SHORTCUT_NAME}.lnk" "$INSTDIR\CloudTv.exe"
+  CreateShortcut "$SMPROGRAMS\${SHORTCUT_NAME}\卸载 ${SHORTCUT_NAME}.lnk" "$INSTDIR\Uninstall.exe"
 SectionEnd
 
 Section "复制程序文件" SecFiles
@@ -94,14 +134,40 @@ Section "复制程序文件" SecFiles
   File /r "${STAGE}\*.*"
   File "..\..\LICENSE"
   File "..\README.md"
+  FileOpen $0 "$INSTDIR\.cloudtv-install" w
+  FileWrite $0 "CloudTV ${VERSION}$\r$\n"
+  FileClose $0
 SectionEnd
 
 Section "Uninstall"
-  Delete "$DESKTOP\CloudTV.lnk"
-  Delete "$SMPROGRAMS\CloudTV\CloudTV.lnk"
-  Delete "$SMPROGRAMS\CloudTV\卸载 CloudTV.lnk"
-  RMDir "$SMPROGRAMS\CloudTV"
+  !insertmacro StopRunningCloudTV
+
+  ; Interactive uninstall offers to remove the per-user data root. Silent
+  ; uninstall (/S) keeps it, matching the historical "uninstall is safe" behavior.
+  IfSilent cloudtv_un_skip_userdata
+  MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "是否同时删除 CloudTV 的本机用户数据？$\r$\n$\r$\n选择「是」会删除收藏、播放历史、设置、网盘登录会话、缓存和日志：$\r$\n$LOCALAPPDATA\CloudTV$\r$\n$\r$\n选择「否」会保留这些数据，重新安装后可继续使用。" IDNO cloudtv_un_skip_userdata
+  RMDir /r "$LOCALAPPDATA\CloudTV"
+  IfFileExists "$LOCALAPPDATA\CloudTV\*.*" cloudtv_un_retry_userdata cloudtv_un_skip_userdata
+cloudtv_un_retry_userdata:
+  ; WebView2 child processes can take a moment to release their data dir.
+  Sleep 900
+  RMDir /r "$LOCALAPPDATA\CloudTV"
+cloudtv_un_skip_userdata:
+
+  Delete "$DESKTOP\${SHORTCUT_NAME}.lnk"
+  Delete "$SMPROGRAMS\${SHORTCUT_NAME}\${SHORTCUT_NAME}.lnk"
+  Delete "$SMPROGRAMS\${SHORTCUT_NAME}\卸载 ${SHORTCUT_NAME}.lnk"
+  RMDir "$SMPROGRAMS\${SHORTCUT_NAME}"
+
+  ; Only recursively remove a folder that we installed into (marker or the
+  ; older installer's CloudTv.exe). Never wipe an arbitrary user directory.
+  IfFileExists "$INSTDIR\.cloudtv-install" cloudtv_un_remove_installdir
+  IfFileExists "$INSTDIR\CloudTv.exe" cloudtv_un_remove_installdir
+  Goto cloudtv_un_after_installdir
+cloudtv_un_remove_installdir:
   RMDir /r "$INSTDIR"
+cloudtv_un_after_installdir:
+
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
   DeleteRegKey HKCU "${APP_REG_KEY}"
 SectionEnd

@@ -17,11 +17,11 @@
 - **夸克网盘转存并播放**：解析出夸克分享视频后，点「转存并播放」会用本机保存的登录会话在 `TVCloud/<shareId>/` 下创建目录并转存该文件（已转存过会复用），通过夸克账号 API 获取下载地址，再由 `HttpRangeStream` 从 CDN 按 Range 读取，经本机 `RangeHttpServer` 转给 mpv。HTTP 请求的 Cookie / Referer 只在 .NET 侧使用，mpv 只读本机 127.0.0.1 流。播放页显示时长、进度、暂停、字幕、音轨都能用。百度网盘的转存和 dlink 播放也已接通。
 - **夸克 / 百度登录**：设置 →「网盘连接」里，夸克网盘 / 百度网盘的「扫码登录」会打开内嵌 WebView2 登录窗（pan.quark.cn / pan.baidu.com）。在网页里用 App 扫码登录后，会自动检测登录、保存会话 cookie 并关闭窗口。会话写入本机 `cloud-session.json`；可以「重新登录」或「断开」。夸克 / 百度的登录、转存与内置播放均已接通。
 - **真实播放**：磁力引擎是 **libtorrent 2.x**（通过 NuGet 包 `TorrentSharp.Wrap 4.1.1` 的 .NET 封装）：取得元数据后只对选中的视频文件设优先级，用 `TorrentManager.OpenFileStream`（内部按 piece deadline 调优先级）读取；应用内置的 `RangeHttpServer` 在 `127.0.0.1` 上提供带随机令牌的 HTTP Range 流，**mpv 通过 `--wid` 嵌在播放页的视频区域**里。不是预告片，也不是模拟进度。之前的 MonoTorrent 引擎在同一种子同网络下只有 0.1–0.25 MB/s，已整体替换；旧版留下的 `torrents` 缓存和 libtorrent 不兼容，升级后请在设置里清理一次缓存。
-- **播放界面**：窗口内：播放 / 暂停、可拖动的进度条、时间显示、速度、音量、音轨 / 字幕选择、结束重播；加载阶段会显示「获取种子元数据 → 选择视频文件 → 启动播放器 → 缓冲画面」以及连接数、下载速度、缓存进度。右上角有「全屏」按钮或按 F11：进入全屏后收起应用外壳（左侧导航栏、顶部标题条、页边距），视频占满剩余区域；播放器自己的控制行（进度条、播放/暂停、快进快退、速度、音量、字幕/音轨选择、退出全屏按钮）仍然保留；按 Esc / F11 也可退出全屏。失败时有「重试」和「换一个片源」。同一影片 / 集数再次播放时，若上次进度超过 15 秒且未接近结尾，会自动从上次位置续播。
+- **播放界面**：窗口内：播放 / 暂停、可拖动的进度条、时间显示、速度、音量、音轨 / 字幕选择、结束重播；加载阶段会显示「获取种子元数据 → 选择视频文件 → 启动播放器 → 缓冲画面」以及连接数、下载速度、缓存进度。右上角有「全屏」按钮或按 F11：进入全屏后收起应用外壳与播放页全部控制行，视频铺满整屏；移动鼠标会临时呼出标题 / 进度 / 片源控制行，3 秒不动会再次隐藏；按 Esc / F11 或双击视频退出全屏。播放页快捷键：Space 播放/暂停、←/→ 后退/前进 5 秒；视频区域单击暂停/继续、双击切换全屏。mpv 以禁用输入的渲染子窗口嵌入，鼠标与键盘始终由 XAML 控制。失败时有「重试」和「换一个片源」。同一影片 / 集数再次播放时，若上次进度超过 15 秒且未接近结尾，会自动从上次位置续播。
 - **字幕 / 音轨**：播放页右上角「字幕 / 音轨」可以选择内封字幕轨道或关闭字幕，可以切换音轨；可以加载外挂 `.srt / .ass / .ssa / .vtt`，用「提前 / 延后 0.1 秒」调整 `sub-delay` 并归零；如果 mpv 没有默认选中字幕且有中文轨道，会尝试自动选中。还可以搜索 OpenSubtitles 在线字幕（中文优先），选择后下载并加载到 mpv。 另有「播放速度」0.75× / 1.0× / 1.25× / 1.5× / 2.0×，通过 mpv 的 speed 属性生效；「音量」滑块 0–100，通过 mpv 的 volume 属性生效。播放速度和音量会记住上次选择，下一次播放自动恢复。 加载外挂/在线字幕并选中后，可点「自动对齐字幕（音频）」：用内置 mpv 导出前 10 分钟 8 kHz 单声道音频，基于 RMS 语音活动与字幕时间轴的相关性求最佳全局偏移（±300 秒内）并写入 sub-delay；匹配度低于 2% 时不应用。只支持外挂/在线字幕；这是全局平移，不是逐行波形对齐。
 - **剧集**：详情页选季 / 选集后重新查源（本地片单的剧集有准确季数，在线剧集默认 1–10 季 × 1–30 集）。Torrentio 的季包也能在获取元数据后按 `SxxExx` 找到对应视频文件。
-- **设置**：自动播放、硬件解码（`mpv --hwdec=auto-safe` / `--hwdec=no`，下一部片源生效）、Torrentio / Knaben / 夸克网盘分享 / 百度网盘分享开关会真实生效；设置里的「自动匹配字幕」已生效：播放开始后没有中文字幕时会自动搜索 OpenSubtitles 并加载一条中文字幕（多个中文候选时按与当前视频文件名的词元重合度排序）（不是波形对齐）；若在线字幕带 FPS 元数据且与视频帧率相差超过 1%，会用 mpv 的 sub-speed 自动缩放字幕时间。网盘连接页面可以为夸克 / 百度打开扫码登录。设置页底部的「缓存与存储」会统计 torrents / pansou-cache / .engine 的占用，并可一键清理缓存，不删除登录会话、收藏、历史和设置。 详情页右上角有「优先：磁力优先 / 网盘优先」切换，会交换网盘分享区和磁力片源区的上下顺序并保存在本机。
-- **收藏 / 历史**：本地持久化。历史记录保存片源标签、大小、季集和播放进度（约每 4 秒落盘）；历史页显示「看到 x / y」和进度条，有进度的按钮显示「继续观看」，再次打开同一集会自动续播；回到详情页重新走真实搜索。
+- **设置**：自动播放、硬件解码（`mpv --hwdec=auto-safe` / `--hwdec=no`，下一部片源生效）、Torrentio / Knaben / 夸克网盘分享 / 百度网盘分享开关会真实生效；设置里的「自动匹配字幕」已生效：播放开始后没有中文字幕时会自动搜索 OpenSubtitles 并加载一条中文字幕（多个中文候选时按与当前视频文件名的词元重合度排序）（不是波形对齐）；若在线字幕带 FPS 元数据且与视频帧率相差超过 1%，会用 mpv 的 sub-speed 自动缩放字幕时间。网盘连接页面可以为夸克 / 百度打开扫码登录。设置页底部的「缓存与存储」会统计 torrents / pansou-cache / .engine 的占用，并可一键清理缓存，不删除登录会话、收藏、历史和设置。 详情页右上角有「优先：磁力优先 / 网盘优先」切换，会交换网盘分享区和磁力片源区的上下顺序并保存在本机；选「网盘优先」时进入详情页会自动触发网盘分享搜索（PanSou），不再自动搜索磁力，切回「磁力优先」则自动搜索 Torrentio / Knaben。
+- **收藏 / 历史**：本地持久化。历史记录保存片源标签、大小、季集和播放进度（约每 4 秒落盘）；网盘播放还会记录分享 URL / 提取码与文件标识，历史页点「继续观看」会直接用已保存的登录会话重新解析这个网盘文件（已转存则复用），不用再搜 PanSou；升级前只存了 `quark-<fid>` / `baidu-<fs_id>` 的旧记录也会从 TVCloud / CloudTV 里找回已转存文件续播。历史页显示「看到 x / y」和进度条，再次打开同一集会自动从上次位置续播；磁力记录仍是回详情页重新选源。每条历史右侧有单独的删除按钮；从播放页点「换一个片源」时会移除旧播放页的返回栈项，返回时不会重新启动旧片源并把历史改回旧源。
 
 仍**没有**接入的部分：逐行波形级的字幕对齐；代码签名。请继续看「边界」。
 
@@ -31,7 +31,7 @@
 
 解压 `windows/dist/CloudTV-win-x64.zip`，双击 `CloudTv.exe`。这是 x64、自包含的 WinUI 3 应用，不需要另装 .NET；需要 Windows 10 1809 或更高版本。本次实际验证环境是 Windows 10 22H2（19045）x64。
 
-也可以运行 `windows/dist/CloudTV-Setup-0.7.0-x64.exe` 安装：向导里有「安装位置」页，可选任意当前用户有写权限的目录（默认 `%LOCALAPPDATA%\Programs\CloudTV`，无需管理员权限）；可勾选桌面 / 开始菜单快捷方式。卸载器在安装目录，也会登记到 Windows「应用和功能」。安装器未签名，SmartScreen 可能提示；卸载不会删除 `%LOCALAPPDATA%\CloudTV` 下的登录会话、收藏和历史。
+也可以运行 `windows/dist/CloudTV-Setup-0.7.0-x64.exe` 安装：向导里有「安装位置」页，可选任意当前用户有写权限的目录（默认 `%LOCALAPPDATA%\Programs\CloudTV`，无需管理员权限）；可勾选桌面 / 开始菜单快捷方式。安装/升级前会自动尝试关闭正在运行的 CloudTV；所选文件夹若不是空文件夹、也不是已有的 CloudTV 安装，会被拒绝，避免卸载时误删其他文件。卸载器在安装目录，也会登记到 Windows「应用和功能」；卸载会移除程序文件、快捷方式和登记。交互式卸载会询问是否同时删除 `%LOCALAPPDATA%\CloudTV` 下的登录会话、收藏、历史、设置、缓存和日志（默认保留）；静默卸载 `/S` 同样保留数据，需要清空请手动删除该目录。安装器未签名，SmartScreen 可能提示。
 
 夸克 / 百度扫码登录窗口使用系统的 WebView2 Runtime（Windows 11 和大多数新版 Windows 10 已自带；本机为 159.0.4402.78）。
 
@@ -69,6 +69,17 @@ pwsh .\tools\run-smoke.ps1
 
 另有独立的 torrent 流探测工具：`windows\tools\TorrentProbe`（`dotnet run --project tools\TorrentProbe -- "<magnet>" <cache> 90`），用于单独验证旧的 MonoTorrent 路径（应用已改用 libtorrent）。
 
+### 离线架构回归
+
+不需要网络或窗口的传输、生命周期、状态与凭证测试（15 项）：
+
+```powershell
+# windows 目录；若 dotnet 不在 PATH，用 %USERPROFILE%\.dotnet10\dotnet.exe
+dotnet run --project .\tests\ArchitectureTests\ArchitectureTests.csproj -c Debug
+```
+
+覆盖：Range 206 校验 / 拒绝非 0 位置的 200 / 503 重试 / 取消 / 4 MiB 预读合并、Range 服务端请求排空与客户端断开取消、Job Object 父进程退出连坐、单实例互斥、每集历史与坏状态文件回退、DPAPI 明文迁移与存取。
+
 ### 重新抓取演示素材
 
 `python .\tools\fetch_media.py`：从 Cinemeta / Metahub 下载 15 条本地精选片单的海报与背景，下载 Sintel 预告片，并从仓库已有的 wordmark / Android 图标生成应用图标。需要 Pillow 和网络。
@@ -85,17 +96,25 @@ windows/
 │  ├─ Pages/                     Home / Search / Detail / Player / Favorites / History / Settings
 │  ├─ Services/
 │  │  ├─ Catalog.cs              本地精选片单 + 已缓存的在线条目
-│  │  ├─ LocalStore.cs           state.json（收藏 / 历史 / 设置）
+│  │  ├─ LocalStore.cs           state.json（后台单写者、备份、按集历史）
 │  │  ├─ OnlineCatalog.cs        TMDB 中文 + Cinemeta：搜索、详情、在线缓存
 │  │  ├─ SourceSearchService.cs  Torrentio + Knaben：过滤 / 去重 / 标签 / 排序
-│  │  ├─ TorrentStreamService.cs TorrentSharp.Wrap / libtorrent：元数据、选文件、优先级、会话
-│  │  ├─ RangeHttpServer.cs      带随机令牌的 127.0.0.1 Range 流服务器
+│  │  ├─ TorrentStreamService.cs TorrentSharp.Wrap / libtorrent：元数据、选文件、会话
+│  │  ├─ TorrentReadScheduler.cs 多读者取片窗口（Playback / Probe / Background）
+│  │  ├─ RangeHttpServer.cs      带随机令牌的 127.0.0.1 Range 流服务器（请求登记 / 断开取消）
+│  │  ├─ HttpRangeStream.cs      网盘 Range 读取：4 MiB 预读、206 校验、同站凭证、重试
+│  │  ├─ PlaybackSession.cs      一次播放独占的资源与启动/停止状态机
+│  │  ├─ PlaybackManager.cs      跨页面串行化 Begin / End
 │  │  ├─ MpvRuntime.cs           首次播放时解压内置 mpv 运行时
-│  │  ├─ MpvPlaybackSession.cs   子窗口（--wid）+ mpv 进程管理 + 控制
-│  │  ├─ MpvIpcClient.cs         mpv JSON IPC（时间、暂停、seek）
+│  │  ├─ MpvPlaybackSession.cs   --wid 渲染子窗口（不接收输入）+ mpv 进程管理 + 控制
+│  │  ├─ MpvIpcClient.cs         mpv JSON IPC（断连快速失败）
+│  │  ├─ ChildProcessJob.cs      Job Object：父进程退出时清理 mpv / PanSou
+│  │  ├─ DiagnosticsLog.cs       后台滚动日志（logs\cloudtv-*.log）
+│  │  ├─ Dpapi.cs                Windows DPAPI cookie 加密
+│  │  ├─ SingleInstanceGuard.cs  命名互斥量单实例
 │  │  ├─ PanSouShareService.cs   PanSou Windows sidecar：夸克 / 百度公开分享搜索
 │  │  ├─ CloudShareService.cs    夸克网盘匿名解析：分享 token → 目录 → 视频文件列表
-│  │  ├─ CloudCredentialStore.cs 夸克 / 百度登录会话 cookie 的本机存储
+│  │  ├─ CloudCredentialStore.cs 夸克 / 百度登录会话 cookie（DPAPI 加密存储）
 │  │  ├─ SmokeRunner.cs          36 项真实端到端检查与截图
 │  │  └─ TorrentDiagnostics.cs   --torrent-test 开发诊断
 │  └─ Assets/
@@ -104,6 +123,7 @@ windows/
 │     ├─ mpv/mpv-runtime.zip     mpv.exe + d3dcompiler_43.dll + 许可文件
 │     └─ pansou/                 pansou.exe（Go 1.27.5 win-x64，MIT）+ 许可 / 来源说明
 ├─ tools/                        run-smoke / capture-live-window / TorrentProbe / fetch_media
+├─ tests/ArchitectureTests/      15 项离线回归（无第三方包）
 ├─ artifacts/                    preview.jpg、screenshots/
 ├─ build.ps1
 └─ README.md
@@ -114,9 +134,9 @@ windows/
 1. 详情页选中候选后，把 `MediaItem + SourceCandidate + 季/集` 交给 `PlayerPage`。
 2. `TorrentStreamService` 用 TorrentSharp.Wrap / libtorrent `AttachMagnet` 添加磁力并 `Start`，`WaitForMetadata` 最长 60 秒；进度阶段实时上报到播放页加载层。
 3. 从 `TorrentManager.Files` 选文件：优先 Torrentio 的 `fileIdx`，其次对剧集按 `SxxExx` 匹配文件名，最后才取最大视频文件；仅该文件设为 `High`，其余 `DoNotDownload`。
-4. 每个 HTTP Range 请求用 `TorrentManager.OpenFileStream`（libtorrent 按 piece deadline 流式返回）打开独立读取流；`RangeHttpServer` 用本机 TcpListener 提供带 token 的 Range HTTP（不会依赖 HttpListener 的 URL ACL），并并发处理首尾读。
-5. `MpvPlaybackSession` 创建 Win32 子窗口放在 `VideoHost` 的位置，以 `--wid=<hwnd>` 启动内置 mpv 并连接 `--input-ipc-server` 命名管道。界面每 500ms 通过 IPC 读 `time-pos / duration / pause / eof-reached`，并显示 torrent 的连接数 / 下载速率 / 缓存进度。
-6. 离开播放页会取消加载、停止 torrent、关闭 mpv 子窗口、`DetachTorrent`。
+4. 每个 HTTP Range 请求用 `TorrentManager.OpenFileStream`（libtorrent 按 piece deadline 流式返回）打开独立读取流；`RangeHttpServer` 用本机 TcpListener 提供带 token 的 Range HTTP（不会依赖 HttpListener 的 URL ACL），并并发处理首尾读。`TorrentReadScheduler` 把请求分成 Playback / Probe / Background，只有主播放读者推进 12 MiB 取片窗口；字幕对齐走单独的 Background URL。
+5. `PlaybackSession` / `PlaybackManager` 独占 mpv、torrent 和 Range 服务：`MpvPlaybackSession` 创建 Render-only Win32 子窗口放在 `VideoHost` 的位置，以 `--wid=<hwnd>` 启动内置 mpv 并通过 `--input-ipc-server` 通信；mpv 的 OSC 和输入绑定关闭，键盘快捷键由 XAML 页面处理。界面每 500ms 通过 IPC 读 `time-pos / duration / pause / eof-reached`，并显示 torrent 的连接数 / 下载速率 / 缓存进度。
+6. 离开播放页、切源、重试或关闭窗口会走同一个可等待清理链：取消初始化、等活跃 Range 请求结束、关闭 mpv、关闭 Range 服务、停止 torrent 并 `DetachTorrent`；mpv / PanSou 还在带 `KILL_ON_JOB_CLOSE` 的 Job Object 里，主进程异常退出也不会留下子进程。
 
 ### 本机数据
 
@@ -124,11 +144,12 @@ windows/
 
 | 路径 | 内容 |
 | --- | --- |
-| `state.json` | 收藏、历史、设置 |
+| `state.json` | 收藏、历史（按集）、设置；`state.json.bak` 是上一份有效副本，坏文件保存为 `state.json.corrupt-*` |
 | `online-cache.json` | 打开过的在线条目元数据（最多约 120 条） |
+| `cloud-session.json` | 夸克 / 百度会话，cookie 已 DPAPI 加密（旧明文文件首次读取时自动迁移） |
 | `mpv\` | 首次播放解压出的 mpv.exe 等 |
 | `torrents\<infohash>\` | 已下载 / 缓存的种子文件（**不会自动清理**，可手动删除） |
-| `.engine\`、`logs\` | libtorrent DHT state、mpv 日志 |
+| `.engine\`、`logs\` | libtorrent DHT state（退出时写回）、`cloudtv-*.log` 滚动应用日志、mpv 日志（14 天后清理） |
 
 如果 `%LOCALAPPDATA%\CloudTV` 不可写，会回退到 exe 旁的 `profile\`。冒烟使用同目录的 `smoke-profile\`。
 
@@ -187,7 +208,7 @@ windows/
 | 在线字幕搜索（OpenSubtitles v3） | 已接：中文优先、下载并加载为外挂字幕 |
 | 自动字幕对齐 | 已接：OpenSubtitles 自动匹配、按发行名词元排序、FPS 失配用 sub-speed 缩放；对外挂/在线字幕可做音频全局平移对齐（±300s，匹配度<2%不应用）；逐行波形对齐尚未实现 |
 | 云同步、多用户、远程控制 | 未做 |
-| 安装包 | NSIS 安装器已做（`.exe`，可选安装位置、快捷方式、卸载）；未签名，自动更新未做 |
+| 安装包 | NSIS 安装器已做（`.exe`，可选安装位置、快捷方式、卸载）；卸载会关闭运行中实例、保护非空目录、清理自身文件/快捷方式/登记，交互式询问是否删除用户数据；未签名，自动更新未做 |
 
 几点真实世界的提醒：
 

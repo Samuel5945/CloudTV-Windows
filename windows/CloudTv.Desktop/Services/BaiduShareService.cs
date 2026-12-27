@@ -14,8 +14,11 @@ namespace CloudTv.Desktop.Services;
 /// </summary>
 public static class BaiduShareService
 {
+    // Baidu now sends the old mobile/netdisk UA from /s/<id> to /wap/init,
+    // whose page has no bdstoken (so share/list cannot be called). The desktop
+    // page at /share/init still contains bdstoken / share_uk / shareid.
     private const string SharePageUa =
-        "netdisk;P2SP;3.0.0.8;netdisk;11.12.3;ANG-AN00;android-android;10.0;JSbridge4.4.0;jointBridge;1.1.0;";
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
 
     private static readonly HttpClient Http = new(
         new HttpClientHandler
@@ -49,7 +52,9 @@ public static class BaiduShareService
             token);
         var html = page.Body;
         if (html.Contains("error-404", StringComparison.Ordinal) ||
-            html.Contains("platform-non-found", StringComparison.Ordinal))
+            html.Contains("platform-non-found", StringComparison.Ordinal) ||
+            html.Contains("百度网盘-链接不存在", StringComparison.Ordinal) ||
+            html.Contains("分享的文件已经被取消", StringComparison.Ordinal))
         {
             throw new InvalidOperationException("这个百度网盘分享链接已失效或不存在。");
         }
@@ -113,7 +118,7 @@ public static class BaiduShareService
                 "&channel=chunlei&page=1&num=100&order=time&desc=1" +
                 (directory is null ? string.Empty : "&dir=" + Uri.EscapeDataString(directory));
             var list = await GetAsync(
-                listUrl, cookie, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36",
+                listUrl, cookie, SharePageUa,
                 "https://pan.baidu.com/s/" + feature, token);
             using var document = JsonDocument.Parse(list.Body);
             if (ReadInt(document.RootElement, "errno") != 0 ||

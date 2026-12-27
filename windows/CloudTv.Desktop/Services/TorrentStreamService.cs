@@ -39,6 +39,7 @@ public sealed class TorrentStreamService : IAsyncDisposable
     private readonly SemaphoreSlim _gate = new(1, 1);
     private TorrentClient? _client;
     private string _cacheRoot = string.Empty;
+    private string? _stateFile;
     private TorrentSession? _current;
     private bool _disposed;
 
@@ -101,6 +102,7 @@ public sealed class TorrentStreamService : IAsyncDisposable
 
             TorrentManager? manager = null;
             RangeHttpServer? server = null;
+            RangeHttpServer? backgroundServer = null;
             try
             {
                 manager = client.AttachMagnet(magnet, workDirectory);
@@ -185,29 +187,51 @@ public sealed class TorrentStreamService : IAsyncDisposable
                     await Task.Delay(50, token);
                 }
 
-                var pieceWindow = new PieceWindowPriority(manager, chosenIndex, pieceMap.Piece, tailPiece, chosenSize);
-                try
-                {
-                    pieceWindow.Initialise();
-                    App.Log($"PieceWindow applied: first={pieceMap.Piece} window={pieceWindow.WindowPieces} pFirst={(int)manager.GetPiecePriority(pieceMap.Piece)} pAfter={(int)manager.GetPiecePriority(Math.Min(tailPiece, pieceMap.Piece + pieceWindow.WindowPieces))}");
-                }
-                catch (Exception ex)
-                {
-                    App.Log("PieceWindow init failed: " + ex.Message);
-                }
+                var scheduler = new TorrentReadScheduler(
+                    manager, chosenIndex, pieceMap.Piece, tailPiece, chosenSize);
+                App.Log($"TorrentReadScheduler ready: first={pieceMap.Piece} window={scheduler.WindowPieces}");
 
                 var managerForStream = manager;
+                Stream OpenScheduledStream(RangeRequest range, TorrentReaderKind kind)
+                {
+                    var readerId = scheduler.Register(range, kind);
+                    try
+                    {
+                        var inner = managerForStream.OpenFileStream(chosenIndex, TimeSpan.FromMinutes(10));
+                        return new PositionTrackingStream(
+                            inner,
+                            position => scheduler.Report(readerId, position),
+                            () => scheduler.Release(readerId));
+                    }
+                    catch
+                    {
+                        scheduler.Release(readerId);
+                        throw;
+                    }
+                }
+
                 server = new RangeHttpServer(
-                    _ => Task.FromResult<Stream>(new PositionTrackingStream(
-                        managerForStream.OpenFileStream(chosenIndex, TimeSpan.FromMinutes(10)),
-                        position => pieceWindow.Report(position))),
+                    (range, _) => Task.FromResult(OpenScheduledStream(
+                        range,
+                        range.EndExclusive - range.Start <= 2 * 1024 * 1024
+                            ? TorrentReaderKind.Probe
+                            : TorrentReaderKind.Playback)),
+                    chosenSize,
+                    chosenPath);
+                // Audio alignment runs its own mpv from offset 0. It gets a
+                // separate URL/server so those reads are Background readers and
+                // can never move the playback window.
+                backgroundServer = new RangeHttpServer(
+                    (range, _) => Task.FromResult(OpenScheduledStream(range, TorrentReaderKind.Background)),
                     chosenSize,
                     chosenPath);
 
-                var session = new TorrentSession(this, client, manager, chosenPath, chosenSize, server);
+                var session = new TorrentSession(
+                    this, client, manager, chosenPath, chosenSize, server, backgroundServer);
                 _current = session;
                 manager = null;
                 server = null;
+                backgroundServer = null;
 
                 _ = TraceStartupAsync(session.Manager, DateTime.UtcNow);
                 progress.Report(session.Snapshot("ready", "片源已就绪，正在启动播放器…"));
@@ -218,6 +242,11 @@ public sealed class TorrentStreamService : IAsyncDisposable
                 if (server is not null)
                 {
                     try { await server.DisposeAsync(); } catch { }
+                }
+
+                if (backgroundServer is not null)
+                {
+                    try { await backgroundServer.DisposeAsync(); } catch { }
                 }
 
                 if (manager is not null)
@@ -245,6 +274,7 @@ public sealed class TorrentStreamService : IAsyncDisposable
         var engineCache = Path.Combine(cacheRoot, ".engine");
         Directory.CreateDirectory(engineCache);
         var stateFile = Path.Combine(engineCache, "dht.state");
+        _stateFile = stateFile;
         byte[]? state = null;
         try
         {
@@ -411,6 +441,23 @@ public sealed class TorrentStreamService : IAsyncDisposable
 
         if (_client is not null)
         {
+            if (_stateFile is not null)
+            {
+                try
+                {
+                    var state = _client.GetState();
+                    if (state.Length > 0)
+                    {
+                        Directory.CreateDirectory(Path.GetDirectoryName(_stateFile)!);
+                        File.WriteAllBytes(_stateFile, state);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    App.Log("Saving DHT state failed: " + ex.Message);
+                }
+            }
+
             try { _client.Dispose(); } catch { }
             _client = null;
         }
@@ -423,6 +470,7 @@ public sealed class TorrentSession : IAsyncDisposable
     private readonly TorrentClient _client;
     private readonly TorrentManager _manager;
     private readonly RangeHttpServer _server;
+    private readonly RangeHttpServer? _backgroundServer;
     private int _disposed;
     private volatile TorrentStatus _live = new("playing", "正在连接 P2P 节点…");
     private readonly Timer _statsTimer;
@@ -433,7 +481,8 @@ public sealed class TorrentSession : IAsyncDisposable
         TorrentManager manager,
         string fileName,
         long fileLength,
-        RangeHttpServer server)
+        RangeHttpServer server,
+        RangeHttpServer? backgroundServer = null)
     {
         _owner = owner;
         _client = client;
@@ -441,7 +490,9 @@ public sealed class TorrentSession : IAsyncDisposable
         FileName = fileName;
         FileLength = fileLength;
         _server = server;
+        _backgroundServer = backgroundServer;
         Url = server.Url;
+        BackgroundUrl = backgroundServer?.Url ?? server.Url;
         // Poll libtorrent on a background timer; the UI thread only reads the
         // cached value. Calling into the native session from the UI thread while
         // stream reads are in flight risked blocking the dispatcher.
@@ -451,6 +502,8 @@ public sealed class TorrentSession : IAsyncDisposable
     internal TorrentManager Manager => _manager;
 
     public string Url { get; }
+    /// <summary>Separate low-priority URL for audio alignment (never moves the playback window).</summary>
+    public string BackgroundUrl { get; }
     public string FileName { get; }
     public long FileLength { get; }
 
@@ -497,7 +550,16 @@ public sealed class TorrentSession : IAsyncDisposable
             return;
         }
 
-        try { await _server.DisposeAsync(); } catch { }
+        try
+        {
+            var primaryStop = _server.DisposeAsync().AsTask();
+            var backgroundStop = _backgroundServer?.DisposeAsync().AsTask() ?? Task.CompletedTask;
+            await Task.WhenAll(primaryStop, backgroundStop);
+        }
+        catch
+        {
+        }
+
         try { await _statsTimer.DisposeAsync(); } catch { }
         try { _manager.Stop(); } catch { }
         await _owner.ReleaseAsync(_manager);

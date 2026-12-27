@@ -161,6 +161,7 @@ public static class PanSouShareService
 
             using var process = Process.Start(startInfo)
                                 ?? throw new InvalidOperationException("PanSou 搜索进程没有启动。");
+            ChildProcessJob.Attach(process);
             var stdoutTask = process.StandardOutput.ReadToEndAsync(token);
             var stderrTask = process.StandardError.ReadToEndAsync(token);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -169,9 +170,14 @@ public static class PanSouShareService
             {
                 await process.WaitForExitAsync(timeout.Token);
             }
-            catch (OperationCanceledException) when (!token.IsCancellationRequested)
+            catch (OperationCanceledException)
             {
                 try { process.Kill(entireProcessTree: true); } catch { }
+                if (token.IsCancellationRequested)
+                {
+                    throw;
+                }
+
                 throw new TimeoutException("PanSou 网盘分享搜索超时，请稍后再试。");
             }
 

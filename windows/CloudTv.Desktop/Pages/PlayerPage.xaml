@@ -5,8 +5,14 @@
     <Page.KeyboardAccelerators>
         <KeyboardAccelerator Key="Escape" Invoked="FullScreenShortcut_Invoked" />
         <KeyboardAccelerator Key="F11" Invoked="FullScreenShortcut_Invoked" />
+        <KeyboardAccelerator Key="Space" Invoked="FullScreenShortcut_Invoked" />
+        <KeyboardAccelerator Key="Left" Invoked="FullScreenShortcut_Invoked" />
+        <KeyboardAccelerator Key="Right" Invoked="FullScreenShortcut_Invoked" />
     </Page.KeyboardAccelerators>
-    <Grid x:Name="PlayerRoot" Margin="30,2,30,14">
+    <Grid
+        x:Name="PlayerRoot"
+        Margin="30,2,30,14"
+        PointerMoved="PlayerRoot_PointerMoved">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -241,6 +247,7 @@
              grid once the torrent stream is ready; the XAML layer underneath shows
              torrent metadata / buffering progress until the first frame arrives. -->
         <Border
+            x:Name="VideoFrame"
             Grid.Row="1"
             Background="Black"
             CornerRadius="16"
@@ -249,7 +256,9 @@
             <Grid
                 x:Name="VideoHost"
                 Background="#FF04070D"
-                SizeChanged="VideoHost_SizeChanged">
+                SizeChanged="VideoHost_SizeChanged"
+                Tapped="VideoHost_Tapped"
+                DoubleTapped="VideoHost_DoubleTapped">
                 <Grid x:Name="LoadingLayer" Background="#FF060B15">
                     <StackPanel
                         HorizontalAlignment="Center"

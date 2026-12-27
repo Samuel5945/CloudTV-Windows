@@ -1,10 +1,13 @@
 using System.Buffers;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
 
 namespace CloudTv.Desktop.Services;
+
+public readonly record struct RangeRequest(long Start, long EndExclusive);
 
 /// <summary>
 /// Minimal localhost HTTP range server over a seekable streaming source.
@@ -13,7 +16,7 @@ namespace CloudTv.Desktop.Services;
 /// </summary>
 public sealed class RangeHttpServer : IAsyncDisposable
 {
-    private readonly Func<CancellationToken, Task<Stream>> _openStream;
+    private readonly Func<RangeRequest, CancellationToken, Task<Stream>> _openStream;
     private readonly bool _sharedSource;
     private readonly long _length;
     private readonly TcpListener _listener;
@@ -23,13 +26,16 @@ public sealed class RangeHttpServer : IAsyncDisposable
     private readonly string _token = Guid.NewGuid().ToString("N");
     private readonly string _contentType;
     private readonly Task _acceptLoop;
+    private readonly ConcurrentDictionary<Task, byte> _handlers = new();
+    private readonly object _disposeGate = new();
+    private Task? _disposeTask;
     private CancellationTokenSource? _activeRequest;
     private int _requestCounter;
 
     public string Url { get; }
 
     public RangeHttpServer(Stream source, string fileNameWithExtension)
-        : this(_ => Task.FromResult(source), source.Length, fileNameWithExtension, sharedSource: true)
+        : this((_, _) => Task.FromResult(source), source.Length, fileNameWithExtension, sharedSource: true)
     {
     }
 
@@ -43,12 +49,24 @@ public sealed class RangeHttpServer : IAsyncDisposable
         Func<CancellationToken, Task<Stream>> openStream,
         long length,
         string fileNameWithExtension)
+        : this((_, token) => openStream(token), length, fileNameWithExtension, sharedSource: false)
+    {
+    }
+
+    /// <summary>
+    /// Same as above, but exposes the client's requested range so a streaming
+    /// scheduler can classify main playback reads vs small tail/index probes.
+    /// </summary>
+    public RangeHttpServer(
+        Func<RangeRequest, CancellationToken, Task<Stream>> openStream,
+        long length,
+        string fileNameWithExtension)
         : this(openStream, length, fileNameWithExtension, sharedSource: false)
     {
     }
 
     private RangeHttpServer(
-        Func<CancellationToken, Task<Stream>> openStream,
+        Func<RangeRequest, CancellationToken, Task<Stream>> openStream,
         long length,
         string fileNameWithExtension,
         bool sharedSource)
@@ -84,7 +102,30 @@ public sealed class RangeHttpServer : IAsyncDisposable
                 continue;
             }
 
-            _ = Task.Run(() => HandleClientAsync(client));
+            TrackHandler(client);
+        }
+    }
+
+    private void TrackHandler(TcpClient client)
+    {
+        var task = Task.Run(() => RunClientAsync(client));
+        _handlers[task] = 0;
+        _ = task.ContinueWith(
+            completed => _handlers.TryRemove(completed, out _),
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+    }
+
+    private async Task RunClientAsync(TcpClient client)
+    {
+        try
+        {
+            await HandleClientAsync(client);
+        }
+        catch (Exception ex)
+        {
+            App.Log("RangeHttpServer handler failed: " + ex.GetType().Name + ": " + ex.Message);
         }
     }
 
@@ -180,6 +221,12 @@ public sealed class RangeHttpServer : IAsyncDisposable
                 else
                 {
                     requestCts = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+                    // mpv aborts the old range connection when it seeks. The
+                    // socket's FIN is otherwise only noticed after a blocked
+                    // source.ReadAsync returns, leaving the stale reader (and
+                    // its piece deadlines) alive. Watch the socket and cancel
+                    // the request token so the read unwinds promptly.
+                    _ = MonitorClientDisconnectAsync(client, requestCts);
                 }
 
                 var token = requestCts.Token;
@@ -202,7 +249,7 @@ public sealed class RangeHttpServer : IAsyncDisposable
                         }
                     }
 
-                    source = await _openStream(token);
+                    source = await _openStream(new RangeRequest(start, end + 1), token);
                     if (!_sharedSource)
                     {
                         ownStream = source;
@@ -278,6 +325,27 @@ public sealed class RangeHttpServer : IAsyncDisposable
         catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
         {
             return false;
+        }
+    }
+
+    private static async Task MonitorClientDisconnectAsync(TcpClient client, CancellationTokenSource requestCts)
+    {
+        try
+        {
+            while (true)
+            {
+                await Task.Delay(200, requestCts.Token);
+                var socket = client.Client;
+                if (socket.Poll(0, SelectMode.SelectRead) && socket.Available == 0)
+                {
+                    requestCts.Cancel();
+                    return;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or SocketException)
+        {
+            // Normal completion or server disposal.
         }
     }
 
@@ -386,9 +454,47 @@ public sealed class RangeHttpServer : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        Task disposeTask;
+        lock (_disposeGate)
+        {
+            _disposeTask ??= DisposeCoreAsync();
+            disposeTask = _disposeTask;
+        }
+
+        await disposeTask;
+    }
+
+    private async Task DisposeCoreAsync()
+    {
         _stop.Cancel();
         _listener.Stop();
         try { await _acceptLoop; } catch { }
-        _stop.Dispose();
+
+        // AcceptLoop is done, so no new handler can be added. Wait for every
+        // request handler to unwind before the caller detaches libtorrent or
+        // releases an HTTP stream.
+        var handlers = _handlers.Keys.ToArray();
+        var drained = true;
+        if (handlers.Length > 0)
+        {
+            try
+            {
+                await Task.WhenAll(handlers).WaitAsync(TimeSpan.FromSeconds(5));
+            }
+            catch (TimeoutException)
+            {
+                drained = false;
+                App.Log($"RangeHttpServer: {_handlers.Count} request handler(s) did not stop within 5s");
+            }
+            catch (Exception ex)
+            {
+                App.Log("RangeHttpServer: request handler drain failed: " + ex.Message);
+            }
+        }
+
+        if (drained)
+        {
+            _stop.Dispose();
+        }
     }
 }

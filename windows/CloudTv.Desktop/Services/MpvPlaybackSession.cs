@@ -27,6 +27,7 @@ public sealed class MpvPlaybackSession : IAsyncDisposable
     private const uint WsClipChildren = 0x02000000;
     private const uint WsClipSiblings = 0x04000000;
     private const uint SsBlackRect = 0x00000004;
+    private const uint WsExNoActivate = 0x08000000;
     private const uint SwpNoActivate = 0x0010;
     private const uint SwpFrameChanged = 0x0020;
     private const uint SwpShowWindow = 0x0040;
@@ -83,31 +84,22 @@ public sealed class MpvPlaybackSession : IAsyncDisposable
                 CreateNoWindow = true,
                 WorkingDirectory = Path.GetDirectoryName(mpvExe)!,
             };
-            // mpv draws over the embedded XAML surface, so our own controls cannot
-            // be overlaid on fullscreen video. Use mpv's built-in OSC instead:
-            // seek bar, play/pause, volume, audio/subtitle menus (auto-hides).
-            // Default key bindings add space/seek/j/# etc; neutralise the ones that
-            // would kill or re-parent the player (Esc / f / F11 / q).
-            var inputConf = Path.Combine(logs, "mpv-input.conf");
-            try
-            {
-                File.WriteAllText(inputConf, "ESC ignore\nf ignore\nF11 ignore\nq ignore\n");
-            }
-            catch
-            {
-                // Missing overrides only affect convenience keys.
-            }
-
+            // The embedded child HWND is render-only: it is disabled and never
+            // activated (see CreateChildWindow), and mpv's own OSC, cursor
+            // handling and key bindings are off. XAML owns every control and
+            // keyboard shortcut, so pressing Space/F11/Esc after clicking the
+            // video cannot silently move focus into mpv and bypass the page.
             foreach (var argument in new[]
                      {
                          "--no-config",
                          "--idle=no",
                          "--force-window=yes",
                          "--keep-open=yes",
-                         "--osc=yes",
+                         "--osc=no",
                          "--osd-level=1",
-                         "--input-default-bindings=yes",
-                         "--input-conf=" + inputConf,
+                         "--input-default-bindings=no",
+                         "--input-vo-keyboard=no",
+                         "--input-cursor=no",
                          hardwareDecoding ? "--hwdec=auto-safe" : "--hwdec=no",
                          "--demuxer-max-bytes=64MiB",
                          "--demuxer-readahead-secs=30",
@@ -141,6 +133,7 @@ public sealed class MpvPlaybackSession : IAsyncDisposable
                 throw new InvalidOperationException("mpv 进程没有启动。");
             }
 
+            ChildProcessJob.Attach(process);
             ipc = await MpvIpcClient.ConnectAsync(pipeName, TimeSpan.FromSeconds(12), token);
             var session = new MpvPlaybackSession(process, ipc, hwnd, logFile, url);
             return session;
@@ -382,7 +375,7 @@ public sealed class MpvPlaybackSession : IAsyncDisposable
     {
         var style = WsChild | WsVisible | WsClipChildren | WsClipSiblings | SsBlackRect;
         var hwnd = CreateWindowExW(
-            0,
+            WsExNoActivate,
             "STATIC",
             string.Empty,
             style,
@@ -399,6 +392,10 @@ public sealed class MpvPlaybackSession : IAsyncDisposable
             throw new Win32Exception(Marshal.GetLastWin32Error(), "创建视频宿主窗口失败。");
         }
 
+        // Do not let clicks or focus land on mpv's render surface. A disabled
+        // child still paints normally, but keyboard/mouse input goes to the
+        // XAML layer that owns the transport controls and accelerators.
+        EnableWindow(hwnd, false);
         SetWindowPos(hwnd, IntPtr.Zero, x, y, Math.Max(1, width), Math.Max(1, height),
             SwpNoActivate | SwpShowWindow | SwpFrameChanged);
         return hwnd;
@@ -482,6 +479,10 @@ public sealed class MpvPlaybackSession : IAsyncDisposable
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool DestroyWindow(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool EnableWindow(IntPtr hwnd, [MarshalAs(UnmanagedType.Bool)] bool enable);
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool SetWindowPos(

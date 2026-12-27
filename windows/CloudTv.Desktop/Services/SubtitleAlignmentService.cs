@@ -93,6 +93,7 @@ public static class SubtitleAlignmentService
 
         using var process = Process.Start(info)
                             ?? throw new InvalidOperationException("无法启动 mpv 提取音频。");
+        ChildProcessJob.Attach(process);
         var stderrTask = process.StandardError.ReadToEndAsync(token);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromMinutes(4));

@@ -9,6 +9,47 @@
         <DataTemplate x:Key="MediaCardTemplate" x:DataType="models:MediaItem">
             <controls:MediaCard Item="{x:Bind}" />
         </DataTemplate>
+        <DataTemplate x:Key="ContinueCardTemplate" x:DataType="models:HistoryEntry">
+            <Button
+                Style="{StaticResource CardButtonStyle}"
+                Click="ContinueEntry_Click"
+                Tag="{x:Bind}"
+                AutomationProperties.Name="{x:Bind Media.Title}">
+                <StackPanel Spacing="7" Width="168">
+                    <Border
+                        Width="168"
+                        Height="252"
+                        CornerRadius="12"
+                        Background="#FF111C2E">
+                        <Image
+                            Source="{x:Bind Media.PosterImage}"
+                            Stretch="UniformToFill" />
+                    </Border>
+                    <TextBlock
+                        Text="{x:Bind Media.Title}"
+                        FontSize="15"
+                        FontWeight="SemiBold"
+                        Foreground="{StaticResource TextPrimaryBrush}"
+                        TextTrimming="CharacterEllipsis" />
+                    <TextBlock
+                        Text="{x:Bind MetaLine}"
+                        FontSize="12"
+                        Foreground="{StaticResource TextTertiaryBrush}"
+                        TextTrimming="CharacterEllipsis" />
+                    <TextBlock
+                        Text="{x:Bind ProgressLabel}"
+                        FontSize="11.5"
+                        Foreground="{StaticResource AccentBrush}" />
+                    <ProgressBar
+                        Value="{x:Bind ProgressFraction}"
+                        Maximum="1"
+                        Height="4"
+                        Visibility="{x:Bind ProgressVisibility}"
+                        Foreground="{StaticResource AccentBrush}"
+                        Background="{StaticResource HairlineBrush}" />
+                </StackPanel>
+            </Button>
+        </DataTemplate>
     </Page.Resources>
 
     <Grid>
@@ -189,7 +230,7 @@
                         VerticalScrollMode="Disabled">
                         <ItemsRepeater
                             x:Name="ContinueRepeater"
-                            ItemTemplate="{StaticResource MediaCardTemplate}">
+                            ItemTemplate="{StaticResource ContinueCardTemplate}">
                             <ItemsRepeater.Layout>
                                 <StackLayout Orientation="Horizontal" Spacing="16" />
                             </ItemsRepeater.Layout>

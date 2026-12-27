@@ -1,4 +1,5 @@
 using CloudTv.Desktop.Models;
+using CloudTv.Desktop.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
@@ -50,11 +51,78 @@ public sealed partial class HistoryPage : Page
             : $"共 {entries.Count} 条观看记录 · 最近观看在前";
     }
 
-    private void Resume_Click(object sender, RoutedEventArgs e)
+    private async void Resume_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { Tag: HistoryEntry entry })
+        if (sender is not FrameworkElement { Tag: HistoryEntry entry })
         {
-            App.Shell.Navigate("detail", entry.Media.Id);
+            return;
+        }
+
+        if (CloudPlaybackResolver.CanResume(entry.Record))
+        {
+            var button = sender as Control;
+            if (button is not null)
+            {
+                button.IsEnabled = false;
+            }
+
+            var oldSubtitle = SubtitleText.Text;
+            SubtitleText.Text = $"正在准备「{entry.Media.Title}」的网盘续播，无需重新搜索…";
+            try
+            {
+                var request = await CloudPlaybackResolver.CreateResumeRequestAsync(entry.Media, entry.Record);
+                if (request is not null)
+                {
+                    SubtitleText.Text = oldSubtitle;
+                    App.Shell.Navigate("player", request);
+                    return;
+                }
+            }
+            catch (Exception ex)
+            {
+                App.Log($"Cloud history resume failed: {ex}");
+                SubtitleText.Text = oldSubtitle;
+                if (button is not null)
+                {
+                    button.IsEnabled = true;
+                }
+
+                var dialog = new ContentDialog
+                {
+                    XamlRoot = XamlRoot,
+                    Title = "网盘续播失败",
+                    Content = ex.Message + "\n\n可以回详情页重新选一个片源。",
+                    PrimaryButtonText = "去详情页",
+                    CloseButtonText = "取消",
+                    DefaultButton = ContentDialogButton.Close,
+                };
+                if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+                {
+                    App.Shell.Navigate("detail", entry.Media.Id);
+                }
+
+                return;
+            }
+            finally
+            {
+                if (button is not null)
+                {
+                    button.IsEnabled = true;
+                }
+            }
+
+            SubtitleText.Text = oldSubtitle;
+        }
+
+        App.Shell.Navigate("detail", entry.Media.Id);
+    }
+
+    private async void DeleteEntry_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: HistoryEntry entry } &&
+            App.Store.RemoveHistory(entry.Record))
+        {
+            await RefreshAsync();
         }
     }
 
