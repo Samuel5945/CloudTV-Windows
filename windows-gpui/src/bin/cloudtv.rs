@@ -3,6 +3,7 @@
 use cloudtv_next::cloud::{
     self, CloudFile, CloudSession, CloudShare, CloudShareFile,
 };
+use cloudtv_next::cache;
 use cloudtv_next::cloud_stream::LocalCloudStream;
 use cloudtv_next::login;
 use cloudtv_next::models::{HistoryRecord, MediaItem, SourceCandidate};
@@ -139,6 +140,8 @@ struct CloudTv {
     poster_paths: HashMap<String, PathBuf>,
     is_fullscreen: bool,
     focus_handle: FocusHandle,
+    cache_usage: cache::CacheUsage,
+    cache_status: Option<String>,
     subtitle_results: Vec<OnlineSubtitle>,
     subtitle_loading: bool,
     subtitle_error: Option<String>,
@@ -149,6 +152,15 @@ struct CloudTv {
 impl CloudTv {
     fn new(cx: &mut Context<Self>) -> Self {
         let store = StateStore::open(default_data_root());
+        let startup_cleanup = cache::cleanup_startup(&store.root);
+        let cache_usage = cache::usage(&store.root);
+        let cache_status = (startup_cleanup.bytes_freed > 0).then(|| {
+            format!(
+                "启动时已自动清理缓存 {}（{} 个文件）。",
+                cache::format_bytes(startup_cleanup.bytes_freed),
+                startup_cleanup.files_removed
+            )
+        });
         let query_input = cx.new(|cx| TextInput::new(cx, "搜索片名、演员、类型…"));
         let focus_handle = cx.focus_handle();
         let cloud_session = cloud::load_session(&store.root, "quark");
@@ -207,6 +219,8 @@ impl CloudTv {
             poster_paths: HashMap::new(),
             is_fullscreen: false,
             focus_handle,
+            cache_usage,
+            cache_status,
             subtitle_results: Vec::new(),
             subtitle_loading: false,
             subtitle_error: None,
@@ -711,6 +725,24 @@ impl CloudTv {
         self.on_seek_relative_key(10.0, window, cx);
     }
 
+    fn clear_cache(&mut self, cx: &mut Context<Self>) {
+        if self.magnet.is_some() {
+            self.cache_status = Some("磁力播放进行中，先退出播放再清理磁力缓存。".to_string());
+            cx.notify();
+            return;
+        }
+        let report = cache::cleanup_manual(&self.store.root);
+        self.poster_paths.clear();
+        self.cache_usage = cache::usage(&self.store.root);
+        self.cache_status = Some(format!(
+            "已清理 {}（{} 个文件）；剩余缓存 {}。",
+            cache::format_bytes(report.bytes_freed),
+            report.files_removed,
+            cache::format_bytes(self.cache_usage.total())
+        ));
+        cx.notify();
+    }
+
     fn active_cloud_session(&self) -> Option<&CloudSession> {
         match self.cloud_provider {
             CloudProvider::Quark => self.cloud_session.as_ref(),
@@ -778,6 +810,9 @@ impl CloudTv {
         }
         self.page = page;
         self.notice = None;
+        if page == Page::Settings {
+            self.cache_usage = cache::usage(&self.store.root);
+        }
         if page == Page::Cloud {
             self.cloud_session = cloud::load_session(&self.store.root, "quark");
             self.baidu_session = cloud::load_session(&self.store.root, "baidu");
@@ -1278,7 +1313,15 @@ impl CloudTv {
         self.cloud_proxy = None;
         self.player_error = None;
         self.player_title = candidate.file_name.clone();
-        let cache_root = self.store.root.join("torrent-cache");
+        let cache_session = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        let cache_root = self
+            .store
+            .root
+            .join("torrent-cache")
+            .join(format!("session-{}-{cache_session}", std::process::id()));
         match TorrentPlayback::start(
             candidate.magnet_uri.clone(),
             candidate.file_index,
@@ -2437,6 +2480,58 @@ impl CloudTv {
                 "影片详情页的「搜索夸克云分享」",
                 s.search_quark_shares,
             ))
+            .child(div().text_sm().text_color(rgb(TEXT)).child("缓存与空间"))
+            .child(
+                div()
+                    .rounded_lg()
+                    .bg(rgb(PANEL))
+                    .p_4()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(rgb(TEXT))
+                            .child(format!(
+                                "当前缓存合计：{}",
+                                cache::format_bytes(self.cache_usage.total())
+                            )),
+                    )
+                    .child(div().text_xs().text_color(rgb(MUTED)).child(format!(
+                        "海报 {} · 字幕 {} · 登录页缓存 {} · 磁力播放缓存 {}",
+                        cache::format_bytes(self.cache_usage.posters),
+                        cache::format_bytes(self.cache_usage.subtitles),
+                        cache::format_bytes(self.cache_usage.webview),
+                        cache::format_bytes(self.cache_usage.torrent),
+                    )))
+                    .child(div().text_xs().text_color(rgb(FAINT)).child(
+                        "退出播放/下次启动自动清磁力缓存；海报与字幕按上限自动保留最新；登录页只清临时 HTTP/GPU 缓存，不删登录 Cookie。设置、收藏、历史、网盘会话不会删除。",
+                    ))
+                    .child(
+                        div()
+                            .id("cache-clear")
+                            .px_3()
+                            .py_1()
+                            .rounded_md()
+                            .bg(rgb(ACCENT_BG))
+                            .text_xs()
+                            .text_color(rgb(ACCENT))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .cursor_pointer()
+                            .hover(|style| style.bg(rgb(0x1c405a)))
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                this.clear_cache(cx)
+                            }))
+                            .child("立即清理缓存"),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(ACCENT))
+                            .child(self.cache_status.clone().unwrap_or_default()),
+                    ),
+            )
             .child(
                 div()
                     .rounded_lg()

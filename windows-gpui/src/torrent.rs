@@ -112,6 +112,7 @@ fn run_engine(
     status: Arc<Mutex<TorrentStatus>>,
     stop: Arc<AtomicBool>,
 ) -> Result<()> {
+    let cleanup_root = cache_root.clone();
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -119,7 +120,7 @@ fn run_engine(
         .build()
         .context("创建磁力运行时失败")?;
 
-    runtime.block_on(async move {
+    let result = runtime.block_on(async move {
         let session = tokio::time::timeout(
             Duration::from_secs(25),
             Session::new_with_opts(
@@ -268,8 +269,17 @@ fn run_engine(
         server.abort();
         session.cancellation_token().cancel();
         Ok::<(), anyhow::Error>(())
-    })?;
-    Ok(())
+    });
+    drop(runtime);
+    // Magnet streaming data is only a cache for the current playback. Remove
+    // it once the session has stopped; startup cleanup handles crashes and
+    // any file that was still briefly held open here.
+    let _ = std::fs::remove_dir_all(&cleanup_root);
+    if cleanup_root.exists() {
+        thread::sleep(Duration::from_millis(400));
+        let _ = std::fs::remove_dir_all(&cleanup_root);
+    }
+    result
 }
 
 fn is_video_name(name: &str) -> bool {
@@ -296,7 +306,7 @@ mod tests {
             .join("test-data")
             .join("torrent-probe");
         let magnet = "magnet:?xt=urn:btih:a3b4136a174e30b121a6bb6ab75b577ea7eda5f3&dn=ubuntu-24.04.5-live-server-amd64.iso&tr=https%3A%2F%2Ftorrent.ubuntu.com%2Fannounce&tr=https%3A%2F%2Fipv6.torrent.ubuntu.com%2Fannounce";
-        let playback = TorrentPlayback::start(magnet.to_string(), None, cache).unwrap();
+        let playback = TorrentPlayback::start(magnet.to_string(), None, cache.clone()).unwrap();
         let started = Instant::now();
         let mut url = None;
         while started.elapsed() < Duration::from_secs(120) {
@@ -348,5 +358,14 @@ mod tests {
         eprintln!("stream first bytes len={} head={:02x?}", bytes.len(), &bytes[..bytes.len().min(16)]);
         assert!(bytes.len() > 1000, "stream returned too few bytes");
         drop(playback);
+        let stopped = Instant::now();
+        while cache.exists() && stopped.elapsed() < Duration::from_secs(15) {
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        assert!(
+            !cache.exists(),
+            "torrent cache should be removed after stopping playback: {}",
+            cache.display()
+        );
     }
 }
