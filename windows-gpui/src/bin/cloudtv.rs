@@ -1548,8 +1548,21 @@ impl CloudTv {
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_detail(&id, cx)))
                     .child(art)
-                    .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(rgb(TEXT)).child(item.title.clone()))
-                    .child(div().text_xs().text_color(rgb(MUTED)).child(item.card_meta())),
+                    .child(
+                        div()
+                            .truncate()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(TEXT))
+                            .child(item.title.clone()),
+                    )
+                    .child(
+                        div()
+                            .truncate()
+                            .text_xs()
+                            .text_color(rgb(MUTED))
+                            .child(item.card_meta()),
+                    ),
             );
         }
         if items.is_empty() && !self.loading {
@@ -1818,8 +1831,8 @@ impl CloudTv {
             } else {
                 share.note.clone()
             };
-            let note_display = if raw_note.chars().count() > 64 {
-                format!("{}…", raw_note.chars().take(64).collect::<String>())
+            let note_display = if raw_note.chars().count() > 180 {
+                format!("{}…", raw_note.chars().take(180).collect::<String>())
             } else {
                 raw_note
             };
@@ -1842,20 +1855,35 @@ impl CloudTv {
                     .gap_3()
                     .child(
                         div()
+                            .flex_1()
+                            .min_w(px(0.))
                             .flex()
                             .flex_col()
                             .gap_1()
-                            .child(div().text_sm().text_color(rgb(TEXT)).child(note_display))
-                            .child(div().text_xs().text_color(rgb(MUTED)).child(format!(
-                                "{} · {password_label} · {} · {}",
-                                if share.provider.eq_ignore_ascii_case("baidu") { "百度" } else { "夸克" },
-                                if share.source.is_empty() { "未知来源" } else { share.source.as_str() },
-                                share.url
-                            ))),
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_sm()
+                                    .text_color(rgb(TEXT))
+                                    .child(note_display),
+                            )
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_xs()
+                                    .text_color(rgb(MUTED))
+                                    .child(format!(
+                                        "{} · {password_label} · {} · {}",
+                                        if share.provider.eq_ignore_ascii_case("baidu") { "百度" } else { "夸克" },
+                                        if share.source.is_empty() { "未知来源" } else { share.source.as_str() },
+                                        share.url
+                                    )),
+                            ),
                     )
                     .child(
                         div()
                             .id(SharedString::from(format!("share-open-{index}")))
+                            .flex_none()
                             .px_3()
                             .py_1()
                             .rounded_md()
@@ -1925,18 +1953,33 @@ impl CloudTv {
                     .gap_3()
                     .child(
                         div()
+                            .flex_1()
+                            .min_w(px(0.))
                             .flex()
                             .flex_col()
                             .gap_1()
-                            .child(div().text_sm().text_color(rgb(TEXT)).child(ellipsize(&file.name, 78)))
-                            .child(div().text_xs().text_color(rgb(MUTED)).child(format!(
-                                "{folder} · {} · 来自当前分享",
-                                file.size_text()
-                            ))),
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_sm()
+                                    .text_color(rgb(TEXT))
+                                    .child(file.name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_xs()
+                                    .text_color(rgb(MUTED))
+                                    .child(format!(
+                                        "{folder} · {} · 来自当前分享",
+                                        file.size_text()
+                                    )),
+                            ),
                     )
                     .child(
                         div()
                             .id(SharedString::from(format!("share-file-play-{index}")))
+                            .flex_none()
                             .px_3()
                             .py_1()
                             .rounded_md()
@@ -2039,12 +2082,16 @@ impl CloudTv {
                             .gap_3()
                             .child(
                                 div()
+                                    .flex_1()
+                                    .min_w(px(0.))
+                                    .truncate()
                                     .text_sm()
                                     .text_color(rgb(TEXT))
-                                    .child(ellipsize(&candidate.file_name, 68)),
+                                    .child(candidate.file_name.clone()),
                             )
                             .child(
                                 div()
+                                    .flex_none()
                                     .flex()
                                     .items_center()
                                     .gap_3()
@@ -2075,6 +2122,7 @@ impl CloudTv {
                     )
                     .child(
                         div()
+                            .truncate()
                             .flex()
                             .items_center()
                             .gap_2()
@@ -2296,6 +2344,8 @@ impl CloudTv {
                 .gap_3()
                 .child(
                     div()
+                        .flex_1()
+                        .min_w(px(0.))
                         .flex()
                         .items_center()
                         .gap_3()
@@ -2307,11 +2357,25 @@ impl CloudTv {
                         )
                         .child(
                             div()
+                                .flex_1()
+                                .min_w(px(0.))
                                 .flex()
                                 .flex_col()
                                 .gap_1()
-                                .child(div().text_sm().text_color(rgb(TEXT)).child(ellipsize(&file.name, 78)))
-                                .child(div().text_xs().text_color(rgb(MUTED)).child(file.size_text())),
+                                .child(
+                                    div()
+                                        .truncate()
+                                        .text_sm()
+                                        .text_color(rgb(TEXT))
+                                        .child(file.name.clone()),
+                                )
+                                .child(
+                                    div()
+                                        .truncate()
+                                        .text_xs()
+                                        .text_color(rgb(MUTED))
+                                        .child(file.size_text()),
+                                ),
                         ),
                 );
 
@@ -2319,6 +2383,7 @@ impl CloudTv {
                 row = row.child(
                     div()
                         .id(SharedString::from(format!("cloud-open-{index}")))
+                        .flex_none()
                         .px_3()
                         .py_1()
                         .rounded_md()
@@ -2335,6 +2400,7 @@ impl CloudTv {
                 row = row.child(
                     div()
                         .id(SharedString::from(format!("cloud-play-{index}")))
+                        .flex_none()
                         .px_3()
                         .py_1()
                         .rounded_md()
@@ -2350,7 +2416,13 @@ impl CloudTv {
                         .child("播放"),
                 );
             } else {
-                row = row.child(div().text_xs().text_color(rgb(FAINT)).child("非视频文件"));
+                row = row.child(
+                    div()
+                        .flex_none()
+                        .text_xs()
+                        .text_color(rgb(FAINT))
+                        .child("非视频文件"),
+                );
             }
             rows = rows.child(row);
         }
@@ -2431,8 +2503,20 @@ impl CloudTv {
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .child(div().text_sm().text_color(rgb(TEXT)).child(format!("{title}{episode}")))
-                    .child(div().text_xs().text_color(rgb(MUTED)).child(detail)),
+                    .child(
+                        div()
+                            .truncate()
+                            .text_sm()
+                            .text_color(rgb(TEXT))
+                            .child(format!("{title}{episode}")),
+                    )
+                    .child(
+                        div()
+                            .truncate()
+                            .text_xs()
+                            .text_color(rgb(MUTED))
+                            .child(detail),
+                    ),
             );
         }
         div()
@@ -2911,10 +2995,19 @@ impl CloudTv {
                     .items_center()
                     .justify_between()
                     .gap_2()
-                    .child(div().text_xs().text_color(rgb(MUTED)).child(label))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .truncate()
+                            .text_xs()
+                            .text_color(rgb(MUTED))
+                            .child(label),
+                    )
                     .child(
                         div()
                             .id(SharedString::from(format!("subtitle-apply-{index}")))
+                            .flex_none()
                             .px_2()
                             .py_1()
                             .rounded_md()
@@ -2975,16 +3068,6 @@ fn fetch_and_cache_poster(root: &Path, url: &str) -> anyhow::Result<(String, Pat
         }
     }
     Ok((url.to_string(), path))
-}
-
-fn ellipsize(text: &str, max_chars: usize) -> String {
-    if text.chars().count() <= max_chars {
-        text.to_string()
-    } else {
-        let mut result: String = text.chars().take(max_chars.saturating_sub(1)).collect();
-        result.push('…');
-        result
-    }
 }
 
 fn format_clock(seconds: f64) -> String {
