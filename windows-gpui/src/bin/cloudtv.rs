@@ -416,6 +416,24 @@ impl CloudTv {
         let Some(share) = self.share_results.get(index).cloned() else {
             return;
         };
+        let same_selected = self.share_open_url.as_deref() == Some(share.url.as_str());
+        if same_selected {
+            if self.share_files_loading || self.share_play_pending {
+                return;
+            }
+            if self.share_files_error.is_none() {
+                // Clicking the already expanded share (or its 收起 button)
+                // collapses its inline file list.
+                self.share_open_url = None;
+                self.share_files.clear();
+                self.share_files_loading = false;
+                self.share_files_error = None;
+                self.share_play_pending = false;
+                self.share_files_generation = self.share_files_generation.wrapping_add(1);
+                cx.notify();
+                return;
+            }
+        }
         self.share_open_url = Some(share.url.clone());
         self.share_files.clear();
         self.share_files_error = None;
@@ -1712,6 +1730,7 @@ impl CloudTv {
 
         self.share_files_error = None;
         self.share_play_pending = true;
+        let files_generation = self.share_files_generation;
         cx.notify();
         let file_name = file.name.clone();
         let cookie_for_task = session.cookie.clone();
@@ -1726,6 +1745,11 @@ impl CloudTv {
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
+                if files_generation != this.share_files_generation
+                    || this.share_open_url.is_none()
+                {
+                    return;
+                }
                 this.share_play_pending = false;
                 match result {
                     Ok(url) => {
@@ -1841,168 +1865,209 @@ impl CloudTv {
                 .as_deref()
                 .map(|url| url == share.url)
                 .unwrap_or(false);
-            share_rows = share_rows.child(
-                div()
-                    .id(SharedString::from(format!("share-{index}")))
-                    .rounded_lg()
-                    .bg(rgb(PANEL))
-                    .border_1()
-                    .border_color(if selected { rgb(ACCENT) } else { rgb(0x1c2d48) })
-                    .p_3()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.))
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .truncate()
-                                    .text_sm()
-                                    .text_color(rgb(TEXT))
-                                    .child(note_display),
-                            )
-                            .child(
-                                div()
-                                    .truncate()
-                                    .text_xs()
-                                    .text_color(rgb(MUTED))
-                                    .child(format!(
-                                        "{} · {password_label} · {} · {}",
-                                        if share.provider.eq_ignore_ascii_case("baidu") { "百度" } else { "夸克" },
-                                        if share.source.is_empty() { "未知来源" } else { share.source.as_str() },
-                                        share.url
-                                    )),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .id(SharedString::from(format!("share-open-{index}")))
-                            .flex_none()
-                            .px_3()
-                            .py_1()
-                            .rounded_md()
-                            .bg(if selected { rgb(ACCENT_BG) } else { rgb(PANEL_HOVER) })
-                            .text_xs()
-                            .text_color(rgb(TEXT))
-                            .cursor_pointer()
-                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                this.open_share_files(index, cx)
-                            }))
-                            .child("查看文件"),
-                    ),
-            );
-        }
-        section = section.child(share_rows);
-
-        if self.share_files_loading {
-            section = section.child(div().text_sm().text_color(rgb(MUTED)).child("正在解析夸克分享里的视频文件…"));
-        }
-        if let Some(error) = &self.share_files_error {
-            section = section.child(
-                div()
-                    .rounded_lg()
-                    .bg(rgb(0x32141c))
-                    .border_1()
-                    .border_color(rgb(0x6b2d3e))
-                    .p_3()
-                    .text_sm()
-                    .text_color(rgb(0xffc0cc))
-                    .child(format!("云分享文件解析失败：{error}")),
-            );
-        }
-        if self.share_play_pending {
-            section = section.child(
-                div()
-                    .text_sm()
-                    .text_color(rgb(ACCENT))
-                    .child("正在转存到你的夸克网盘 TVCloud（同名同大小文件会复用），并获取播放地址…"),
-            );
-        }
-        if !self.share_files_loading
-            && self.share_files_error.is_none()
-            && self.share_open_url.is_some()
-            && self.share_files.is_empty()
-        {
-            section = section.child(div().text_sm().text_color(rgb(MUTED)).child("这个分享里没有找到大于 5 MB 的视频文件。"));
-        }
-
-        let mut file_rows = div().flex().flex_col().gap_2();
-        for (index, file) in self.share_files.iter().take(15).enumerate() {
-            let folder = if file.path.is_empty() {
-                "根目录".to_string()
+            let provider_label = if share.provider.eq_ignore_ascii_case("baidu") {
+                "百度"
             } else {
-                file.path.clone()
+                "夸克"
             };
-            file_rows = file_rows.child(
-                div()
-                    .id(SharedString::from(format!("share-file-{index}")))
-                    .rounded_lg()
-                    .bg(rgb(PANEL))
+            let button_label = if selected && self.share_play_pending {
+                "转存中…"
+            } else if selected && self.share_files_loading {
+                "解析中…"
+            } else if selected && self.share_files_error.is_some() {
+                "重试"
+            } else if selected {
+                "收起"
+            } else {
+                "查看文件"
+            };
+            let mut card = div()
+                .id(SharedString::from(format!("share-{index}")))
+                .rounded_lg()
+                .bg(rgb(PANEL))
+                .border_1()
+                .border_color(if selected { rgb(ACCENT) } else { rgb(0x1c2d48) })
+                .p_3()
+                .flex()
+                .flex_col()
+                .gap_3()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_3()
+                        .child(
+                            div()
+                                .id(SharedString::from(format!("share-open-row-{index}")))
+                                .flex_1()
+                                .min_w(px(0.))
+                                .flex()
+                                .flex_col()
+                                .gap_1()
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                    this.open_share_files(index, cx)
+                                }))
+                                .child(
+                                    div()
+                                        .truncate()
+                                        .text_sm()
+                                        .text_color(rgb(TEXT))
+                                        .child(note_display),
+                                )
+                                .child(
+                                    div()
+                                        .truncate()
+                                        .text_xs()
+                                        .text_color(rgb(MUTED))
+                                        .child(format!(
+                                            "{} · {password_label} · {} · {}",
+                                            provider_label,
+                                            if share.source.is_empty() { "未知来源" } else { share.source.as_str() },
+                                            share.url
+                                        )),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .id(SharedString::from(format!("share-open-{index}")))
+                                .flex_none()
+                                .px_3()
+                                .py_1()
+                                .rounded_md()
+                                .bg(if selected { rgb(ACCENT_BG) } else { rgb(PANEL_HOVER) })
+                                .text_xs()
+                                .text_color(rgb(TEXT))
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                    this.open_share_files(index, cx)
+                                }))
+                                .child(button_label),
+                        ),
+                );
+            if selected {
+                let mut files_panel = div()
+                    .rounded_md()
+                    .bg(rgb(0x0b1627))
                     .border_1()
                     .border_color(rgb(0x1c2d48))
                     .p_3()
                     .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
-                    .child(
+                    .flex_col()
+                    .gap_2();
+                if self.share_files_loading {
+                    files_panel = files_panel.child(div().text_xs().text_color(rgb(MUTED)).child(format!(
+                        "正在解析{provider_label}分享里的视频文件…"
+                    )));
+                }
+                if let Some(error) = &self.share_files_error {
+                    files_panel = files_panel.child(
                         div()
-                            .flex_1()
-                            .min_w(px(0.))
+                            .rounded_md()
+                            .bg(rgb(0x32141c))
+                            .p_2()
+                            .text_xs()
+                            .text_color(rgb(0xffc0cc))
+                            .child(format!("云分享文件解析失败：{error}")),
+                    );
+                }
+                if self.share_play_pending {
+                    let destination = if share.provider.eq_ignore_ascii_case("baidu") {
+                        "百度网盘 /CloudTV"
+                    } else {
+                        "夸克网盘 TVCloud"
+                    };
+                    files_panel = files_panel.child(div().text_xs().text_color(rgb(ACCENT)).child(format!(
+                        "正在转存到你的{destination}（同名同大小文件会复用），并获取播放地址…"
+                    )));
+                }
+                if !self.share_files_loading
+                    && self.share_files_error.is_none()
+                    && self.share_files.is_empty()
+                {
+                    files_panel = files_panel.child(div().text_sm().text_color(rgb(MUTED)).child(
+                        "这个分享里没有找到大于 5 MB 的视频文件。",
+                    ));
+                }
+                let mut file_rows = div().flex().flex_col().gap_2();
+                for (file_index, file) in self.share_files.iter().take(15).enumerate() {
+                    let folder = if file.path.is_empty() {
+                        "根目录".to_string()
+                    } else {
+                        file.path.clone()
+                    };
+                    file_rows = file_rows.child(
+                        div()
+                            .id(SharedString::from(format!("share-file-{file_index}")))
+                            .rounded_lg()
+                            .bg(rgb(PANEL))
+                            .border_1()
+                            .border_color(rgb(0x1c2d48))
+                            .p_3()
                             .flex()
-                            .flex_col()
-                            .gap_1()
+                            .items_center()
+                            .justify_between()
+                            .gap_3()
                             .child(
                                 div()
-                                    .truncate()
-                                    .text_sm()
-                                    .text_color(rgb(TEXT))
-                                    .child(file.name.clone()),
+                                    .flex_1()
+                                    .min_w(px(0.))
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1()
+                                    .child(
+                                        div()
+                                            .truncate()
+                                            .text_sm()
+                                            .text_color(rgb(TEXT))
+                                            .child(file.name.clone()),
+                                    )
+                                    .child(
+                                        div()
+                                            .truncate()
+                                            .text_xs()
+                                            .text_color(rgb(MUTED))
+                                            .child(format!(
+                                                "{folder} · {} · 来自当前分享",
+                                                file.size_text()
+                                            )),
+                                    ),
                             )
                             .child(
                                 div()
-                                    .truncate()
+                                    .id(SharedString::from(format!("share-file-play-{file_index}")))
+                                    .flex_none()
+                                    .px_3()
+                                    .py_1()
+                                    .rounded_md()
+                                    .bg(rgb(ACCENT_BG))
                                     .text_xs()
-                                    .text_color(rgb(MUTED))
-                                    .child(format!(
-                                        "{folder} · {} · 来自当前分享",
-                                        file.size_text()
-                                    )),
+                                    .text_color(rgb(ACCENT))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .cursor_pointer()
+                                    .hover(|style| style.bg(rgb(0x1c405a)))
+                                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                        this.play_share_file(file_index, window, cx)
+                                    }))
+                                    .child("转存并播放"),
                             ),
-                    )
-                    .child(
-                        div()
-                            .id(SharedString::from(format!("share-file-play-{index}")))
-                            .flex_none()
-                            .px_3()
-                            .py_1()
-                            .rounded_md()
-                            .bg(rgb(ACCENT_BG))
-                            .text_xs()
-                            .text_color(rgb(ACCENT))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .cursor_pointer()
-                            .hover(|style| style.bg(rgb(0x1c405a)))
-                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                                this.play_share_file(index, window, cx)
-                            }))
-                            .child("转存并播放"),
-                    ),
-            );
+                    );
+                }
+                if self.share_files.len() > 15 {
+                    file_rows = file_rows.child(div().text_xs().text_color(rgb(FAINT)).child(format!(
+                        "还有 {} 个文件（按大小排序只显示前 15 个）。",
+                        self.share_files.len() - 15
+                    )));
+                }
+                if !self.share_files.is_empty() {
+                    files_panel = files_panel.child(file_rows);
+                }
+                card = card.child(files_panel);
+            }
+            share_rows = share_rows.child(card);
         }
-        if self.share_files.len() > 15 {
-            file_rows = file_rows.child(div().text_xs().text_color(rgb(FAINT)).child(format!(
-                "还有 {} 个文件（按大小排序只显示前 15 个）。",
-                self.share_files.len() - 15
-            )));
-        }
-        section.child(file_rows).into_any_element()
+        section.child(share_rows).into_any_element()
     }
 
     fn render_sources(&self, cx: &mut Context<Self>) -> AnyElement {
