@@ -855,7 +855,11 @@ impl CloudTv {
                     String::new()
                 },
                 title: title_hint.clone(),
-                kind: "movie".to_string(),
+                kind: if record.season > 0 || record.episode > 0 {
+                    "series".to_string()
+                } else {
+                    "movie".to_string()
+                },
                 ..Default::default()
             });
         self.detail_season = record.season;
@@ -901,13 +905,79 @@ impl CloudTv {
             self.resume_legacy_cloud_history(record, window, cx);
             return;
         }
-        self.notice = Some("这条旧历史没有保存可续播的片源，已打开详情，请重新选择片源。".to_string());
-        let hint = if record.title.trim().is_empty() {
-            None
-        } else {
-            Some(record.title.clone())
+        self.resume_missing_source_history(record, window, cx);
+    }
+
+    fn resume_missing_source_history(
+        &mut self,
+        record: HistoryRecord,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(item) = self.selected.clone() else {
+            return;
         };
-        self.open_saved_item(&record.media_id, hint.as_deref(), cx);
+        let (season, episode) = if item.is_series() {
+            (self.detail_season, self.detail_episode)
+        } else {
+            (0, 0)
+        };
+        let settings = self.store.state.settings.clone();
+        self.page = Page::Detail;
+        self.detail_loading = true;
+        self.sources.clear();
+        self.sources_error = None;
+        self.sources_loading = true;
+        self.sources_generation = self.sources_generation.wrapping_add(1);
+        let generation = self.sources_generation;
+        let position = record.position_seconds;
+        self.notice = Some(
+            "这条旧历史没有保存片源，正在自动查找可续播的磁力片源…".to_string(),
+        );
+        cx.notify();
+        let task = cx.background_spawn(async move {
+            let client = tmdb::http_client()?;
+            sources::search(&client, &item, season, episode, &settings)
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if generation != this.sources_generation {
+                    return;
+                }
+                this.detail_loading = false;
+                this.sources_loading = false;
+                match result {
+                    Ok(candidates) => {
+                        let magnet_index = candidates
+                            .iter()
+                            .position(|candidate| !candidate.magnet_uri.trim().is_empty());
+                        this.sources = candidates;
+                        if let Some(index) = magnet_index {
+                            this.notice = None;
+                            this.start_magnet_playback(window, index, cx);
+                            // start_magnet_playback resets the override for a
+                            // normal click; re-arm it for this resume flow.
+                            this.pending_resume_position = Some(position);
+                        } else {
+                            this.notice = Some(
+                                "没有找到可自动续播的磁力片源，请在详情页手动选择。"
+                                    .to_string(),
+                            );
+                        }
+                    }
+                    Err(error) => {
+                        this.sources.clear();
+                        this.sources_error = Some(format!("自动查找片源失败：{error:#}"));
+                        this.notice = Some(
+                            "自动查找片源失败，请在详情页手动选择片源。".to_string(),
+                        );
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn resume_own_history(
